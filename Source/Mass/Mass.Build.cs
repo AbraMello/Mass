@@ -14,6 +14,7 @@ public class Mass : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"InputCore",
+			"NetCore",
 
 			// Mass Entity core (UE 5.8+ module split).
 			"MassCore",
