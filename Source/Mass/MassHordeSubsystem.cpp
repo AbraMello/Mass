@@ -257,10 +257,20 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 
 					const FVector Offset = CurrentLocation - Positions[OtherIndex];
 					const float DistanceSquared = Offset.SizeSquared2D();
-					if (DistanceSquared > KINDA_SMALL_NUMBER && DistanceSquared < SeparationRadiusSquared)
+					if (DistanceSquared < SeparationRadiusSquared)
 					{
-						const float Distance = FMath::Sqrt(DistanceSquared);
+						if (DistanceSquared <= KINDA_SMALL_NUMBER)
+						{
+							// Deterministic tie-break so perfectly overlapping entities
+							// still receive a separation direction.
+							const float Side = Index < OtherIndex ? -1.0f : 1.0f;
+						Separation += FVector(Side, (Index & 1) == 0 ? 0.5f : -0.5f, 0.0f);
+						}
+						else
+						{
+							const float Distance = FMath::Sqrt(DistanceSquared);
 						Separation += Offset / Distance * ((SeparationRadius - Distance) / SeparationRadius);
+						}
 					}
 				}
 			}
