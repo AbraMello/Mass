@@ -17,7 +17,7 @@ The `architecture/10k-listen-server` branch now contains the first foundation ch
 - `UMassHordeSubsystem` is a `UTickableWorldSubsystem`, because the initial movement proof needs world ticking and the Mass entity manager is world-scoped.
 - The subsystem creates 100 server-authoritative Mass entities in one archetype at world begin play.
 - Each test entity currently has a transform and a custom fragment containing an ID and health.
-- The subsystem simulates each Mass entity at a fixed 20 Hz step, seeking the nearest player and stopping its forward chase inside 150 cm.
+- The subsystem uses Mass's built-in `FTransformFragment` plus a project horde fragment for health/velocity, and simulates each entity at a fixed 20 Hz step, seeking the nearest player and stopping its forward chase inside 150 cm.
 - A 2D spatial hash gathers nearby Mass entities for local separation, avoiding a full all-pairs comparison.
 - A single replicated visual-bridge Actor carries a Fast Array of quantized positions at 10 Hz; it is one bridge for the whole crowd, not one Actor per enemy.
 - The bridge renders capsule-shaped Instanced Static Mesh representations and interpolates received positions on each machine.
