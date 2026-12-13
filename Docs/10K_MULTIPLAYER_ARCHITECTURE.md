@@ -17,11 +17,14 @@ The `architecture/10k-listen-server` branch now contains the first foundation ch
 - `UMassHordeSubsystem` is a `UTickableWorldSubsystem`, because the initial movement proof needs world ticking and the Mass entity manager is world-scoped.
 - The subsystem creates 100 server-authoritative Mass entities in one archetype at world begin play.
 - Each test entity currently has a transform and a custom fragment containing an ID and health.
-- The subsystem moves each entity's Mass transform toward its nearest player pawn on the server, stopping within 150 cm.
+- The subsystem simulates each Mass entity at a fixed 20 Hz step, seeking the nearest player and stopping its forward chase inside 150 cm.
+- A 2D spatial hash gathers nearby Mass entities for local separation, avoiding a full all-pairs comparison.
+- A single replicated visual-bridge Actor carries a Fast Array of quantized positions at 10 Hz; it is one bridge for the whole crowd, not one Actor per enemy.
+- The bridge renders capsule-shaped Instanced Static Mesh representations and interpolates received positions on each machine.
 - Client worlds do not create or simulate a second population.
-- The developer confirmed a successful UE 5.9 build and a listen-server log with `NetMode=2`.
+- The developer confirmed a successful UE 5.9 build of the earlier server-spawn foundation and a listen-server log with `NetMode=2`; the new visual/movement implementation has not yet been built in the developer's UE 5.9 installation.
 
-**Current limitation:** movement is an initial per-entity iteration proof inside a tickable subsystem, not yet a Mass processor. The custom transform fragment is not connected to Mass Representation, so these entities are not yet visible to clients. The remote client's join/population behavior still needs an explicit two-player check.
+**Current limitations:** the first visible prototype uses capsule placeholders rather than animated Combat Variant characters. Movement and separation currently run in a world subsystem loop over Mass fragments; converting this prototype into scheduled Mass processors and adopting the engine's Mass Representation/Replication LOD pipeline remain follow-up work. The single bridge currently sends all 100 prototype positions to each client; per-connection relevance and scale testing are still required before increasing the population.
 
 ## Core architecture
 
@@ -78,23 +81,25 @@ A listen server also renders the host player's game, so it has less headroom tha
 
 Acceptance: the host owns one 100-entity Mass population; clients do not spawn authoritative copies.
 
-### Milestone 2 — server simulation
+### Milestone 2 — server simulation and local avoidance
 
-- [x] Add a first server-only chase movement proof using Mass transform fragments.
-- [ ] Move the prototype logic into a registered Mass processor/query rather than a per-entity subsystem loop.
+- [x] Add server-authoritative chase steering using Mass fragments.
+- [x] Add spatial-hash-based local separation between nearby Mass entities.
+- [ ] Convert the prototype logic into scheduled Mass processors/queries.
 - [ ] Add health/death state processing and a Mass entity config/trait path.
-- [ ] Test 100, then 1,000 entities before increasing the count.
+- [ ] Validate the movement/avoidance behavior before increasing the population.
 
-Acceptance: no per-enemy replicated Actor movement; authoritative state changes are server-owned. The current movement prototype is not yet the final scalable implementation.
+Acceptance: enemies seek players and maintain personal space without per-enemy Actors or all-pairs avoidance.
 
-### Milestone 3 — representation and replication
+### Milestone 3 — visible representation and replication
 
-- Add a cheap Mass representation for distant entities and a higher-detail representation for nearby entities.
-- Validate the UE 5.9 Mass replication implementation and its custom data path.
-- Configure per-connection relevance/LOD and update frequency.
-- Measure bandwidth with two clients in different locations.
+- [x] Add a single replicated Fast Array bridge for compact enemy position snapshots.
+- [x] Render the prototype with instanced capsule meshes and interpolate received snapshots.
+- [ ] Replace capsule placeholders with the intended Mass character representation/animation.
+- [ ] Move to engine Mass Representation and Mass Replication LOD where appropriate.
+- [ ] Configure per-connection relevance/update rates and measure bandwidth with two clients in different locations.
 
-Acceptance: each client receives the appropriate subset/detail for its own viewpoint without changing the shared authoritative population.
+Acceptance: host and clients see the same moving population, without one replicated Actor per enemy. The current all-enemy snapshot is only a 100-entity prototype, not the final 10k replication policy.
 
 ### Milestone 4 — scale and gameplay
 
