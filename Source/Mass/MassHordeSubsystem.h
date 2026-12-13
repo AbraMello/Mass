@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "MassEntityTypes.h"
-#include "Subsystems/TickableWorldSubsystem.h"
+#include "Subsystems/WorldSubsystem.h"
 #include "MassHordeSubsystem.generated.h"
 
 /**
