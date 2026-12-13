@@ -55,7 +55,7 @@ private:
 
 	static constexpr int32 InitialTestEnemyCount = 100;
 	static constexpr int32 TestGridWidth = 10;
-	static constexpr float TestGridSpacing = 250.0f;
+	static constexpr float TestGridSpacing = 450.0f;
 	static constexpr float TestGridHeight = 100.0f;
 	static constexpr float EnemyMoveSpeed = 240.0f;
 	static constexpr float PlayerStopDistance = 150.0f;
