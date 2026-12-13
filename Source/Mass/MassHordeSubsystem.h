@@ -8,6 +8,20 @@
 #include "MassHordeSubsystem.generated.h"
 
 /**
+ * Transform data owned by this project for each horde entity.
+ * This avoids depending on a transform fragment type that is not exposed
+ * by the project's current UE 5.9 Mass headers.
+ */
+USTRUCT()
+struct FMassHordeTransformFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FTransform Transform = FTransform::Identity;
+};
+
+/**
  * Minimal authoritative data carried by each test horde entity.
  * This is gameplay state only; it is not an Actor and is not replicated yet.
  */
