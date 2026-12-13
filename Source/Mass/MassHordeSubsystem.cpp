@@ -85,15 +85,26 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 		InitialTestEnemyCount,
 		HordeEntities);
 
+	FVector SpawnAnchor = FVector::ZeroVector;
+	for (TActorIterator<APawn> It(&World); It; ++It)
+	{
+		const APawn* Pawn = *It;
+		if (IsValid(Pawn) && Pawn->IsPlayerControlled())
+		{
+			SpawnAnchor = Pawn->GetActorLocation();
+			break;
+		}
+	}
+
 	for (int32 Index = 0; Index < HordeEntities.Num(); ++Index)
 	{
 		const int32 GridX = Index % TestGridWidth;
 		const int32 GridY = Index / TestGridWidth;
 
-		const FVector SpawnLocation(
+		const FVector SpawnLocation = SpawnAnchor + FVector(
 			(GridX - (TestGridWidth - 1) * 0.5f) * TestGridSpacing,
 			(GridY - (TestGridWidth - 1) * 0.5f) * TestGridSpacing,
-			TestGridHeight);
+			TestGridHeight - SpawnAnchor.Z);
 
 		FTransformFragment& TransformFragment =
 			EntityManager.GetFragmentDataChecked<FTransformFragment>(HordeEntities[Index]);
