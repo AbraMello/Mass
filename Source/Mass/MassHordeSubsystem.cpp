@@ -259,7 +259,10 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 		{
 			DesiredVelocity += Separation.GetSafeNormal2D() * EnemyMoveSpeed * 0.9f;
 		}
-		DesiredVelocity = DesiredVelocity.GetClampedToMaxSize2D(EnemyMoveSpeed);
+		if (DesiredVelocity.SizeSquared2D() > FMath::Square(EnemyMoveSpeed))
+		{
+			DesiredVelocity = DesiredVelocity.GetSafeNormal2D() * EnemyMoveSpeed;
+		}
 
 		HordeFragment.Velocity = FMath::VInterpTo(
 			HordeFragment.Velocity,
