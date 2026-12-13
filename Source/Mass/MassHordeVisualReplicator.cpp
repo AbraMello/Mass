@@ -19,14 +19,21 @@ AMassHordeVisualReplicator::AMassHordeVisualReplicator()
 
 	EnemyInstances = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("EnemyInstances"));
 	SetRootComponent(EnemyInstances);
+	EnemyInstances->SetMobility(EComponentMobility::Movable);
 	EnemyInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	EnemyInstances->SetGenerateOverlapEvents(false);
 	EnemyInstances->SetCanEverAffectNavigation(false);
+	EnemyInstances->SetCastShadow(false);
+	EnemyInstances->SetReceivesDecals(false);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CapsuleMesh(TEXT("/Engine/BasicShapes/Capsule.Capsule"));
 	if (CapsuleMesh.Succeeded())
 	{
 		EnemyInstances->SetStaticMesh(CapsuleMesh.Object);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("MASS HORDE: Could not load /Engine/BasicShapes/Capsule.Capsule."));
 	}
 }
 
