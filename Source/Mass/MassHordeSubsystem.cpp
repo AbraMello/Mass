@@ -104,7 +104,7 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 		const FVector SpawnLocation = SpawnAnchor + FVector(
 			(GridX - (TestGridWidth - 1) * 0.5f) * TestGridSpacing,
 			(GridY - (TestGridWidth - 1) * 0.5f) * TestGridSpacing,
-			TestGridHeight - SpawnAnchor.Z);
+			0.0f);
 
 		FTransformFragment& TransformFragment =
 			EntityManager.GetFragmentDataChecked<FTransformFragment>(HordeEntities[Index]);
