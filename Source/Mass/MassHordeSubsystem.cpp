@@ -7,6 +7,7 @@
 #include "GameFramework/Pawn.h"
 #include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
+#include "Mass/EntityFragments.h"
 #include "MassHordeVisualReplicator.h"
 
 void UMassHordeSubsystem::OnWorldBeginPlay(UWorld& InWorld)
@@ -71,7 +72,7 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 	FMassEntityManager& EntityManager = MassEntitySubsystem->GetMutableEntityManager();
 
 	TArray<const UScriptStruct*> FragmentTypes;
-	FragmentTypes.Add(FMassHordeTransformFragment::StaticStruct());
+	FragmentTypes.Add(FTransformFragment::StaticStruct());
 	FragmentTypes.Add(FMassHordeFragment::StaticStruct());
 
 	const FMassArchetypeHandle HordeArchetype =
@@ -94,9 +95,9 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 			(GridY - (TestGridWidth - 1) * 0.5f) * TestGridSpacing,
 			TestGridHeight);
 
-		FMassHordeTransformFragment& TransformFragment =
-			EntityManager.GetFragmentDataChecked<FMassHordeTransformFragment>(HordeEntities[Index]);
-		TransformFragment.Transform.SetLocation(SpawnLocation);
+		FTransformFragment& TransformFragment =
+			EntityManager.GetFragmentDataChecked<FTransformFragment>(HordeEntities[Index]);
+		TransformFragment.GetMutableTransform().SetLocation(SpawnLocation);
 
 		FMassHordeFragment& HordeFragment =
 			EntityManager.GetFragmentDataChecked<FMassHordeFragment>(HordeEntities[Index]);
@@ -172,8 +173,8 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 		}
 
 		const FVector Location = EntityManager
-			.GetFragmentDataChecked<FMassHordeTransformFragment>(Entity)
-			.Transform.GetLocation();
+			.GetFragmentDataChecked<FTransformFragment>(Entity)
+			.GetTransform().GetLocation();
 
 		Positions[Index] = Location;
 
@@ -194,8 +195,8 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 			continue;
 		}
 
-		FMassHordeTransformFragment& TransformFragment =
-			EntityManager.GetFragmentDataChecked<FMassHordeTransformFragment>(Entity);
+		FTransformFragment& TransformFragment =
+			EntityManager.GetFragmentDataChecked<FTransformFragment>(Entity);
 		FMassHordeFragment& HordeFragment =
 			EntityManager.GetFragmentDataChecked<FMassHordeFragment>(Entity);
 
@@ -272,7 +273,7 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 
 		FVector NewLocation = CurrentLocation + HordeFragment.Velocity * DeltaTime;
 		NewLocation.Z = CurrentLocation.Z;
-		TransformFragment.Transform.SetLocation(NewLocation);
+		TransformFragment.GetMutableTransform().SetLocation(NewLocation);
 	}
 }
 
@@ -300,8 +301,8 @@ void UMassHordeSubsystem::PublishVisualSnapshot()
 		if (EntityManager.IsEntityValid(Entity))
 		{
 			Locations.Add(EntityManager
-				.GetFragmentDataChecked<FMassHordeTransformFragment>(Entity)
-				.Transform.GetLocation());
+				.GetFragmentDataChecked<FTransformFragment>(Entity)
+				.GetTransform().GetLocation());
 		}
 	}
 
