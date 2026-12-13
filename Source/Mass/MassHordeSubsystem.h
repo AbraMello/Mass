@@ -7,10 +7,9 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "MassHordeSubsystem.generated.h"
 
-/**
- * Transform data owned by this project for each horde entity.
- * This is Mass data, not an Actor transform.
- */
+class AMassHordeVisualReplicator;
+
+/** Transform data owned by the authoritative Mass entity. */
 USTRUCT()
 struct FMassHordeTransformFragment : public FMassFragment
 {
@@ -20,7 +19,7 @@ struct FMassHordeTransformFragment : public FMassFragment
 	FTransform Transform = FTransform::Identity;
 };
 
-/** Minimal authoritative gameplay data carried by each horde entity. */
+/** Gameplay and steering state for one Mass enemy. */
 USTRUCT()
 struct FMassHordeFragment : public FMassFragment
 {
@@ -31,11 +30,15 @@ struct FMassHordeFragment : public FMassFragment
 
 	UPROPERTY()
 	float Health = 100.0f;
+
+	UPROPERTY()
+	FVector Velocity = FVector::ZeroVector;
 };
 
 /**
- * Server-owned horde population and initial movement proof.
- * Movement updates Mass fragments; it does not spawn or move per-enemy Actors.
+ * Owns the shared server-side Mass horde.
+ * Movement and local separation operate on Mass fragments; one replicated
+ * visual bridge sends compact snapshots to connected clients.
  */
 UCLASS()
 class MASS_API UMassHordeSubsystem : public UTickableWorldSubsystem
@@ -51,13 +54,22 @@ public:
 private:
 	void SpawnInitialTestPopulation(UWorld& World);
 	void TickHordeMovement(UWorld& World, float DeltaTime);
+	void PublishVisualSnapshot();
+
+	UPROPERTY(Transient)
+	TObjectPtr<AMassHordeVisualReplicator> VisualReplicator;
 
 	TArray<FMassEntityHandle> HordeEntities;
+	float MovementAccumulator = 0.0f;
+	float ReplicationAccumulator = 0.0f;
 
 	static constexpr int32 InitialTestEnemyCount = 100;
 	static constexpr int32 TestGridWidth = 10;
 	static constexpr float TestGridSpacing = 250.0f;
 	static constexpr float TestGridHeight = 100.0f;
-	static constexpr float EnemyMoveSpeed = 150.0f;
+	static constexpr float EnemyMoveSpeed = 240.0f;
 	static constexpr float PlayerStopDistance = 150.0f;
+	static constexpr float SeparationRadius = 190.0f;
+	static constexpr float MovementStep = 0.05f;
+	static constexpr float ReplicationStep = 0.10f;
 };
