@@ -14,12 +14,14 @@ The `architecture/10k-listen-server` branch now contains the first foundation ch
 
 - `MassGameplay` is enabled in `Mass.uproject`.
 - `MassCore`, `MassEntity`, `MassCommon`, `MassLOD`, `MassSpawner`, `MassRepresentation`, and `MassReplication` are module dependencies.
-- `UMassHordeSubsystem` is a `UWorldSubsystem`, not a `UGameInstanceSubsystem`, because the Mass entity manager is world-scoped.
+- `UMassHordeSubsystem` is a `UTickableWorldSubsystem`, because the initial movement proof needs world ticking and the Mass entity manager is world-scoped.
 - The subsystem creates 100 server-authoritative Mass entities in one archetype at world begin play.
 - Each test entity currently has a transform and a custom fragment containing an ID and health.
-- Clients return without creating a second population.
+- The subsystem moves each entity's Mass transform toward its nearest player pawn on the server, stopping within 150 cm.
+- Client worlds do not create or simulate a second population.
+- The developer confirmed a successful UE 5.9 build and a listen-server log with `NetMode=2`.
 
-**This is a server-side spawn proof only.** There is no visual representation or custom network replication yet, so clients will not see these entities at this stage. The branch has not been compiled in the developer's local UE 5.9 installation.
+**Current limitation:** movement is an initial per-entity iteration proof inside a tickable subsystem, not yet a Mass processor. The custom transform fragment is not connected to Mass Representation, so these entities are not yet visible to clients. The remote client's join/population behavior still needs an explicit two-player check.
 
 ## Core architecture
 
@@ -70,18 +72,20 @@ A listen server also renders the host player's game, so it has less headroom tha
 - [x] Enable Mass Gameplay and add the initial module dependencies.
 - [x] Move horde ownership to a world-scoped subsystem.
 - [x] Create 100 server-only Mass entities in a shared archetype.
-- [ ] Compile in UE 5.9 and verify the server log reports 100 entities.
-- [ ] Run two players (host + client) and verify the client does not create a second population.
+- [x] Compile in UE 5.9 and verify the server log reports 100 entities.
+- [x] Verify listen-server mode (`NetMode=2`) and server population creation.
+- [ ] Confirm the remote client joins and does not create a second population.
 
 Acceptance: the host owns one 100-entity Mass population; clients do not spawn authoritative copies.
 
 ### Milestone 2 — server simulation
 
-- Add Mass processors for movement and health/death state.
-- Add a Mass entity config/trait path once the baseline entity data is validated.
-- Test 100, then 1,000 entities before increasing the count.
+- [x] Add a first server-only chase movement proof using Mass transform fragments.
+- [ ] Move the prototype logic into a registered Mass processor/query rather than a per-entity subsystem loop.
+- [ ] Add health/death state processing and a Mass entity config/trait path.
+- [ ] Test 100, then 1,000 entities before increasing the count.
 
-Acceptance: no per-enemy replicated Actor movement; authoritative state changes are server-owned.
+Acceptance: no per-enemy replicated Actor movement; authoritative state changes are server-owned. The current movement prototype is not yet the final scalable implementation.
 
 ### Milestone 3 — representation and replication
 
@@ -109,7 +113,7 @@ Acceptance: 10,000 total enemies remain represented by one shared server-owned p
 
 ## Security and repository hygiene
 
-The Android File Server security token previously present in `Config/DefaultEngine.ini` has been removed from the current branch. Because the token was committed to public Git history, treat it as compromised and generate a new one locally. Do not commit the replacement token. Consider purging the old value from Git history if the repository remains public.
+The Android File Server security token has appeared in the public repository history and was reintroduced in a later project change. Treat it as compromised: rotate/regenerate it locally, do not commit the replacement, and consider purging the old value from Git history if the repository remains public.
 
 The repository also tracks IDE-specific `.idea` and user settings files. Review those separately and keep machine-local settings out of future commits.
 
