@@ -8,16 +8,18 @@
 - Authority: the host/server owns enemy spawning, simulation, combat outcomes, and persistent enemy state.
 - Clients: render a locally represented view of the same authoritative population.
 
-## Current repository baseline
+## Repository implementation status
 
-- The project currently starts from the Third Person template.
-- The C++ module is named `Mass`.
-- `UMassHordeSubsystem` is currently an empty `UGameInstanceSubsystem`.
-- `Mass.Build.cs` currently has no Mass framework module dependencies.
-- The project descriptor does not explicitly enable Mass plugins.
-- There is no implemented horde simulation or Mass replication pipeline yet.
+The `architecture/10k-listen-server` branch now contains the first foundation changes:
 
-This is a clean foundation, but it is not yet a multiplayer Mass implementation.
+- `MassGameplay` is enabled in `Mass.uproject`.
+- `MassCore`, `MassEntity`, `MassCommon`, `MassLOD`, `MassSpawner`, `MassRepresentation`, and `MassReplication` are module dependencies.
+- `UMassHordeSubsystem` is a `UWorldSubsystem`, not a `UGameInstanceSubsystem`, because the Mass entity manager is world-scoped.
+- The subsystem creates 100 server-authoritative Mass entities in one archetype at world begin play.
+- Each test entity currently has a transform and a custom fragment containing an ID and health.
+- Clients return without creating a second population.
+
+**This is a server-side spawn proof only.** There is no visual representation or custom network replication yet, so clients will not see these entities at this stage. The branch has not been compiled in the developer's local UE 5.9 installation.
 
 ## Core architecture
 
@@ -63,28 +65,29 @@ A listen server also renders the host player's game, so it has less headroom tha
 
 ## Implementation milestones
 
-### Milestone 1 — project and network baseline
+### Milestone 1 — Mass server foundation
 
-- Verify the installed UE 5.9 Mass plugin set and exact module dependencies before editing project configuration.
-- Enable only the required runtime plugins/modules.
-- Replace the empty game-instance-level horde placeholder with the correct world-scoped Mass integration when implementation begins.
-- Establish a two-player listen-server test: host plus one client.
-- Add a small server-only Mass spawn test and prove both players observe the same entity population.
+- [x] Enable Mass Gameplay and add the initial module dependencies.
+- [x] Move horde ownership to a world-scoped subsystem.
+- [x] Create 100 server-only Mass entities in a shared archetype.
+- [ ] Compile in UE 5.9 and verify the server log reports 100 entities.
+- [ ] Run two players (host + client) and verify the client does not create a second population.
 
-Acceptance: the host and client report the same server-created population; clients cannot create authoritative enemies.
+Acceptance: the host owns one 100-entity Mass population; clients do not spawn authoritative copies.
 
 ### Milestone 2 — server simulation
 
-- Add a Mass entity config/trait set and server-side spawn path.
-- Add simple deterministic-at-the-server movement and health/death state.
+- Add Mass processors for movement and health/death state.
+- Add a Mass entity config/trait path once the baseline entity data is validated.
 - Test 100, then 1,000 entities before increasing the count.
 
-Acceptance: no per-enemy replicated Actor movement; authoritative state changes are consistent on both machines.
+Acceptance: no per-enemy replicated Actor movement; authoritative state changes are server-owned.
 
-### Milestone 3 — relevance and replication
+### Milestone 3 — representation and replication
 
+- Add a cheap Mass representation for distant entities and a higher-detail representation for nearby entities.
 - Validate the UE 5.9 Mass replication implementation and its custom data path.
-- Configure per-client relevance/LOD and update frequency.
+- Configure per-connection relevance/LOD and update frequency.
 - Measure bandwidth with two clients in different locations.
 
 Acceptance: each client receives the appropriate subset/detail for its own viewpoint without changing the shared authoritative population.
@@ -92,7 +95,7 @@ Acceptance: each client receives the appropriate subset/detail for its own viewp
 ### Milestone 4 — scale and gameplay
 
 - Increase to 5,000 and then 10,000 total entities.
-- Add crowd movement, target selection, avoidance, and combat in measured stages.
+- Add target selection, avoidance, combat, and navigation in measured stages.
 - Profile host CPU, client CPU/GPU, memory, bandwidth, and packet loss.
 
 Acceptance: 10,000 total enemies remain represented by one shared server-owned population under the agreed test conditions.
@@ -106,11 +109,13 @@ Acceptance: 10,000 total enemies remain represented by one shared server-owned p
 
 ## Security and repository hygiene
 
-The current public repository's `Config/DefaultEngine.ini` contains an Android File Server security token. Treat that token as exposed: regenerate it in the editor and remove the old value from the public repository/history as appropriate. Do not copy the token into documentation or source control.
+The Android File Server security token previously present in `Config/DefaultEngine.ini` has been removed from the current branch. Because the token was committed to public Git history, treat it as compromised and generate a new one locally. Do not commit the replacement token. Consider purging the old value from Git history if the repository remains public.
 
 The repository also tracks IDE-specific `.idea` and user settings files. Review those separately and keep machine-local settings out of future commits.
 
 ## Technical references
 
 - [Mass Gameplay overview (UE 5.9)](https://dev.epicgames.com/documentation/en-us/unreal-engine/overview-of-mass-gameplay-in-unreal-engine)
-- [Networking overview (UE 5.9)](https://dev.epicgames.com/documentation/en-us/unreal-engine/networking-overview-for-unreal-engine)
+- [Mass Entity manager API](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/MassEntity/FMassEntityManager)
+- [Mass Entity subsystem API](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/MassEntity/UMassEntitySubsystem)
+- [Mass Replication API](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/MassReplication/UMassReplicatorBase)
