@@ -3,7 +3,6 @@
 #include "MassHordeSubsystem.h"
 
 #include "Engine/World.h"
-#include "MassCommonFragments.h"
 #include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
 
@@ -35,7 +34,7 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 	// One archetype is shared by the entire test population. Entities remain
 	// Mass data; no per-enemy Actors are spawned.
 	TArray<const UScriptStruct*> FragmentTypes;
-	FragmentTypes.Add(FMassTransformFragment::StaticStruct());
+	FragmentTypes.Add(FMassHordeTransformFragment::StaticStruct());
 	FragmentTypes.Add(FMassHordeFragment::StaticStruct());
 
 	const FMassArchetypeHandle HordeArchetype =
@@ -61,7 +60,7 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 
 		FMassTransformFragment& TransformFragment =
 			EntityManager.GetFragmentDataChecked<FMassTransformFragment>(SpawnedEntities[Index]);
-		TransformFragment.GetMutableTransform().SetLocation(SpawnLocation);
+		TransformFragment.Transform.SetLocation(SpawnLocation);
 
 		FMassHordeFragment& HordeFragment =
 			EntityManager.GetFragmentDataChecked<FMassHordeFragment>(SpawnedEntities[Index]);
