@@ -9,16 +9,6 @@
 
 class AMassHordeVisualReplicator;
 
-/** Transform data owned by the authoritative Mass entity. */
-USTRUCT()
-struct FMassHordeTransformFragment : public FMassFragment
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FTransform Transform = FTransform::Identity;
-};
-
 /** Gameplay and steering state for one Mass enemy. */
 USTRUCT()
 struct FMassHordeFragment : public FMassFragment
