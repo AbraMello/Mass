@@ -58,8 +58,8 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 			(GridY - (TestGridWidth - 1) * 0.5f) * TestGridSpacing,
 			TestGridHeight);
 
-		FMassTransformFragment& TransformFragment =
-			EntityManager.GetFragmentDataChecked<FMassTransformFragment>(SpawnedEntities[Index]);
+		FMassHordeTransformFragment& TransformFragment =
+			EntityManager.GetFragmentDataChecked<FMassHordeTransformFragment>(SpawnedEntities[Index]);
 		TransformFragment.Transform.SetLocation(SpawnLocation);
 
 		FMassHordeFragment& HordeFragment =
