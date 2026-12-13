@@ -4,13 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "MassEntityTypes.h"
-#include "Subsystems/WorldSubsystem.h"
+#include "Subsystems/TickableWorldSubsystem.h"
 #include "MassHordeSubsystem.generated.h"
 
 /**
  * Transform data owned by this project for each horde entity.
- * This avoids depending on a transform fragment type that is not exposed
- * by the project's current UE 5.9 Mass headers.
+ * This is Mass data, not an Actor transform.
  */
 USTRUCT()
 struct FMassHordeTransformFragment : public FMassFragment
@@ -21,10 +20,7 @@ struct FMassHordeTransformFragment : public FMassFragment
 	FTransform Transform = FTransform::Identity;
 };
 
-/**
- * Minimal authoritative data carried by each test horde entity.
- * This is gameplay state only; it is not an Actor and is not replicated yet.
- */
+/** Minimal authoritative gameplay data carried by each horde entity. */
 USTRUCT()
 struct FMassHordeFragment : public FMassFragment
 {
@@ -38,22 +34,30 @@ struct FMassHordeFragment : public FMassFragment
 };
 
 /**
- * World-scoped owner for the server's Mass horde population.
- * The initial implementation creates a small server-only test population.
+ * Server-owned horde population and initial movement proof.
+ * Movement updates Mass fragments; it does not spawn or move per-enemy Actors.
  */
 UCLASS()
-class MASS_API UMassHordeSubsystem : public UWorldSubsystem
+class MASS_API UMassHordeSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+	virtual bool IsTickable() const override;
 
 private:
 	void SpawnInitialTestPopulation(UWorld& World);
+	void TickHordeMovement(UWorld& World, float DeltaTime);
+
+	TArray<FMassEntityHandle> HordeEntities;
 
 	static constexpr int32 InitialTestEnemyCount = 100;
 	static constexpr int32 TestGridWidth = 10;
 	static constexpr float TestGridSpacing = 250.0f;
 	static constexpr float TestGridHeight = 100.0f;
+	static constexpr float EnemyMoveSpeed = 150.0f;
+	static constexpr float PlayerStopDistance = 150.0f;
 };
