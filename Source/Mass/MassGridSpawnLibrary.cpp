@@ -10,6 +10,7 @@
 #include "MassSpawnerSubsystem.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationSubsystem.h"
+#include "MassLODSubsystem.h"
 #include "Mass/EntityFragments.h"
 
 int32 UMassGridSpawnLibrary::SpawnMassGrid(
@@ -68,7 +69,13 @@ int32 UMassGridSpawnLibrary::SpawnMassGrid(
 	// The SpawnData + InitializerClass overload used previously only ran the
 	// supplied spawn initializer, which could leave visualization traits uninitialized.
 	UMassRepresentationSubsystem* RepresentationSubsystem = World->GetSubsystem<UMassRepresentationSubsystem>();
-	UE_LOG(LogTemp, Display, TEXT("Spawn Mass Grid Diagnostics: RepresentationSubsystem=%s"), RepresentationSubsystem ? TEXT("VALID") : TEXT("MISSING"));
+	UMassLODSubsystem* LODSubsystem = World->GetSubsystem<UMassLODSubsystem>();
+	const int32 ViewerCount = LODSubsystem ? LODSubsystem->GetSynchronizedViewers().Num() : -1;
+	UE_LOG(LogTemp, Display,
+		TEXT("Spawn Mass Grid Diagnostics: RepresentationSubsystem=%s LODSubsystem=%s SynchronizedViewers=%d"),
+		RepresentationSubsystem ? TEXT("VALID") : TEXT("MISSING"),
+		LODSubsystem ? TEXT("VALID") : TEXT("MISSING"),
+		ViewerCount);
 
 	TArray<FMassEntityHandle> SpawnedEntities;
 	TSharedPtr<FMassEntityManager::FEntityCreationContext> CreationContext =
