@@ -73,12 +73,15 @@ static int32 SpawnMassGridInternal(
 	UMassRepresentationSubsystem* RepresentationSubsystem = World->GetSubsystem<UMassRepresentationSubsystem>();
 	UMassLODSubsystem* LODSubsystem = World->GetSubsystem<UMassLODSubsystem>();
 	const int32 ViewerCount = LODSubsystem ? LODSubsystem->GetSynchronizedViewers().Num() : -1;
-	UE_LOG(LogTemp, Display,
-		TEXT("Spawn Mass Grid Diagnostics: RepresentationSubsystem=%s LODSubsystem=%s SynchronizedViewers=%d Retry=%d"),
-		RepresentationSubsystem ? TEXT("VALID") : TEXT("MISSING"),
-		LODSubsystem ? TEXT("VALID") : TEXT("MISSING"),
-		ViewerCount,
-		RetryCount);
+	if (RetryCount == 0 || ViewerCount > 0 || RetryCount % 30 == 0)
+	{
+		UE_LOG(LogTemp, Display,
+			TEXT("Spawn Mass Grid Diagnostics: RepresentationSubsystem=%s LODSubsystem=%s SynchronizedViewers=%d Retry=%d"),
+			RepresentationSubsystem ? TEXT("VALID") : TEXT("MISSING"),
+			LODSubsystem ? TEXT("VALID") : TEXT("MISSING"),
+			ViewerCount,
+			RetryCount);
+	}
 
 	// BeginPlay can run before the PlayerController/camera has been registered
 	// by MassLODSubsystem. Retry on subsequent frames instead of creating entities
