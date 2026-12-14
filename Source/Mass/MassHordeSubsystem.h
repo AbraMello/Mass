@@ -24,12 +24,15 @@ struct FMassHordeFragment : public FMassFragment
 
 	UPROPERTY()
 	FVector Velocity = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector Facing = FVector::ForwardVector;
 };
 
 /**
  * Owns the shared server-side Mass horde.
- * Movement and local separation operate on Mass fragments; one replicated
- * visual bridge sends compact snapshots to connected clients.
+ * Authoritative movement and local separation operate on Mass fragments;
+ * one replicated visual bridge renders the same population on every machine.
  */
 UCLASS()
 class MASS_API UMassHordeSubsystem : public UTickableWorldSubsystem
@@ -53,13 +56,14 @@ private:
 	TArray<FMassEntityHandle> HordeEntities;
 	float MovementAccumulator = 0.0f;
 	float ReplicationAccumulator = 0.0f;
+	bool bPopulationInitialized = false;
 
 	static constexpr int32 InitialTestEnemyCount = 100;
 	static constexpr int32 TestGridWidth = 10;
 	static constexpr float TestGridSpacing = 450.0f;
-	static constexpr float EnemyMoveSpeed = 240.0f;
-	static constexpr float PlayerStopDistance = 150.0f;
-	static constexpr float SeparationRadius = 190.0f;
+	static constexpr float EnemyMoveSpeed = 300.0f;
+	static constexpr float PlayerStopDistance = 180.0f;
+	static constexpr float SeparationRadius = 250.0f;
 	static constexpr float MovementStep = 0.05f;
 	static constexpr float ReplicationStep = 0.10f;
 };
