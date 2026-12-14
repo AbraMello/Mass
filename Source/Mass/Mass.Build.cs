@@ -14,18 +14,7 @@ public class Mass : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"InputCore",
-			"NetCore",
-
-			// Mass Entity core (UE 5.8+ module split).
-			"MassCore",
-			"MassEntity",
-
-			// Mass Gameplay systems used by the shared-world crowd.
-			"MassCommon",
-			"MassLOD",
-			"MassSpawner",
-			"MassRepresentation",
-			"MassReplication"
+			"NetCore"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
