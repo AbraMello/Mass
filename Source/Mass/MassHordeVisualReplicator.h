@@ -18,6 +18,9 @@ struct FMassHordeReplicatedEnemy : public FFastArraySerializerItem
 
 	UPROPERTY()
 	FVector_NetQuantize10 Location = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector_NetQuantizeNormal Facing = FVector::ForwardVector;
 };
 
 USTRUCT()
@@ -46,8 +49,8 @@ struct TStructOpsTypeTraits<FMassHordeReplicatedEnemyArray> : public TStructOpsT
 
 /**
  * One replicated bridge for the entire Mass horde.
- * The authoritative entities remain Mass entities; this actor only sends compact
- * position snapshots and renders them as client-side instanced meshes.
+ * The authoritative population remains Mass entities. This bridge only sends
+ * compact snapshots; each machine creates local, non-replicated skeletal visuals.
  */
 UCLASS(NotBlueprintable)
 class MASS_API AMassHordeVisualReplicator : public AActor
@@ -57,7 +60,9 @@ class MASS_API AMassHordeVisualReplicator : public AActor
 public:
 	AMassHordeVisualReplicator();
 
-	void UpdateEnemyPositions(const TArray<FVector>& Locations);
+	void UpdateEnemyPositions(
+		const TArray<FVector>& Locations,
+		const TArray<FVector>& FacingDirections);
 
 protected:
 	virtual void BeginPlay() override;
@@ -66,7 +71,16 @@ protected:
 
 private:
 	UPROPERTY(VisibleAnywhere)
-	TObjectPtr<class UInstancedStaticMeshComponent> EnemyInstances;
+	TObjectPtr<USceneComponent> SceneRoot;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class USkeletalMesh> EnemyMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UAnimSequence> EnemyJogAnimation;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class USkeletalMeshComponent>> EnemyVisuals;
 
 	UPROPERTY(ReplicatedUsing=OnRep_EnemyStates)
 	FMassHordeReplicatedEnemyArray EnemyStates;
@@ -75,8 +89,13 @@ private:
 	void OnRep_EnemyStates();
 
 	void RefreshVisualTargets();
+	void EnsureVisualComponents(int32 RequiredCount);
 
 	TArray<FVector> TargetLocations;
 	TArray<FVector> DisplayedLocations;
-	bool bInitializedInstances = false;
+	TArray<FRotator> TargetRotations;
+	TArray<FRotator> DisplayedRotations;
+	bool bInitializedVisuals = false;
+
+	static constexpr float VisualMeshZOffset = -88.0f;
 };
