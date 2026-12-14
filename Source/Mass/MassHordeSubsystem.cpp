@@ -26,7 +26,23 @@ void UMassHordeSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 void UMassHordeSubsystem::Tick(float DeltaTime)
 {
 	UWorld* World = GetWorld();
-	if (World == nullptr || World->GetNetMode() == NM_Client || HordeEntities.IsEmpty())
+	if (World == nullptr || World->GetNetMode() == NM_Client)
+	{
+		return;
+	}
+
+	// Player pawns are not guaranteed to be possessed when world begin play fires.
+	// Keep retrying until a real player start location is available.
+	if (!bPopulationInitialized)
+	{
+		SpawnInitialTestPopulation(*World);
+		if (!bPopulationInitialized)
+		{
+			return;
+		}
+	}
+
+	if (HordeEntities.IsEmpty())
 	{
 		return;
 	}
@@ -57,11 +73,34 @@ bool UMassHordeSubsystem::IsTickable() const
 	return World != nullptr
 		&& World->IsGameWorld()
 		&& World->GetNetMode() != NM_Client
-		&& !HordeEntities.IsEmpty();
+		&& (!bPopulationInitialized || !HordeEntities.IsEmpty());
 }
 
 void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 {
+	if (bPopulationInitialized || World.GetNetMode() == NM_Client)
+	{
+		return;
+	}
+
+	FVector SpawnAnchor = FVector::ZeroVector;
+	bool bFoundPlayerPawn = false;
+	for (TActorIterator<APawn> It(&World); It; ++It)
+	{
+		const APawn* Pawn = *It;
+		if (IsValid(Pawn) && Pawn->IsPlayerControlled())
+		{
+			SpawnAnchor = Pawn->GetActorLocation();
+			bFoundPlayerPawn = true;
+			break;
+		}
+	}
+
+	if (!bFoundPlayerPawn)
+	{
+		return;
+	}
+
 	UMassEntitySubsystem* MassEntitySubsystem = World.GetSubsystem<UMassEntitySubsystem>();
 	if (MassEntitySubsystem == nullptr)
 	{
@@ -78,23 +117,11 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 	const FMassArchetypeHandle HordeArchetype =
 		EntityManager.CreateArchetype(FragmentTypes, FMassArchetypeCreationParams());
 
-	FMassArchetypeSharedFragmentValues SharedFragmentValues;
 	EntityManager.BatchCreateEntities(
 		HordeArchetype,
-		SharedFragmentValues,
+		FMassArchetypeSharedFragmentValues(),
 		InitialTestEnemyCount,
 		HordeEntities);
-
-	FVector SpawnAnchor = FVector::ZeroVector;
-	for (TActorIterator<APawn> It(&World); It; ++It)
-	{
-		const APawn* Pawn = *It;
-		if (IsValid(Pawn) && Pawn->IsPlayerControlled())
-		{
-			SpawnAnchor = Pawn->GetActorLocation();
-			break;
-		}
-	}
 
 	for (int32 Index = 0; Index < HordeEntities.Num(); ++Index)
 	{
@@ -115,7 +142,10 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 		HordeFragment.EnemyId = Index;
 		HordeFragment.Health = 100.0f;
 		HordeFragment.Velocity = FVector::ZeroVector;
+		HordeFragment.Facing = FVector::ForwardVector;
 	}
+
+	bPopulationInitialized = true;
 
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -166,8 +196,8 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 
 	FMassEntityManager& EntityManager = MassEntitySubsystem->GetMutableEntityManager();
 
-	// Build a 2D spatial hash once per simulation step. Each enemy only checks
-	// nearby buckets, avoiding an all-pairs O(N^2) separation pass.
+	// Build one 2D spatial hash per fixed simulation step. This keeps local
+	// separation close to O(N) instead of comparing every enemy with every other.
 	const float CellSize = SeparationRadius;
 	TArray<FVector> Positions;
 	Positions.SetNum(HordeEntities.Num());
@@ -188,7 +218,6 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 			.GetTransform().GetLocation();
 
 		Positions[Index] = Location;
-
 		const FIntPoint Cell(
 			FMath::FloorToInt(Location.X / CellSize),
 			FMath::FloorToInt(Location.Y / CellSize));
@@ -197,6 +226,7 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 
 	const float StopDistanceSquared = FMath::Square(PlayerStopDistance);
 	const float SeparationRadiusSquared = FMath::Square(SeparationRadius);
+	const float MaxSpeedSquared = FMath::Square(EnemyMoveSpeed);
 
 	for (int32 Index = 0; Index < HordeEntities.Num(); ++Index)
 	{
@@ -212,9 +242,9 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 			EntityManager.GetFragmentDataChecked<FMassHordeFragment>(Entity);
 
 		const FVector CurrentLocation = Positions[Index];
-
 		FVector NearestPlayerLocation = PlayerLocations[0];
 		float NearestDistanceSquared = FVector::DistSquared2D(CurrentLocation, NearestPlayerLocation);
+
 		for (int32 PlayerIndex = 1; PlayerIndex < PlayerLocations.Num(); ++PlayerIndex)
 		{
 			const float DistanceSquared =
@@ -257,31 +287,36 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 
 					const FVector Offset = CurrentLocation - Positions[OtherIndex];
 					const float DistanceSquared = Offset.SizeSquared2D();
-					if (DistanceSquared < SeparationRadiusSquared)
+					if (DistanceSquared >= SeparationRadiusSquared)
 					{
-						if (DistanceSquared <= KINDA_SMALL_NUMBER)
-						{
-							// Deterministic tie-break so perfectly overlapping entities
-							// still receive a separation direction.
-							const float Side = Index < OtherIndex ? -1.0f : 1.0f;
+						continue;
+					}
+
+					if (DistanceSquared <= KINDA_SMALL_NUMBER)
+					{
+						// Stable tie-break so exact overlaps receive different directions.
+						const float Side = Index < OtherIndex ? -1.0f : 1.0f;
 						Separation += FVector(Side, (Index & 1) == 0 ? 0.5f : -0.5f, 0.0f);
-						}
-						else
-						{
-							const float Distance = FMath::Sqrt(DistanceSquared);
-						Separation += Offset / Distance * ((SeparationRadius - Distance) / SeparationRadius);
-						}
+					}
+					else
+					{
+						const float Distance = FMath::Sqrt(DistanceSquared);
+						const float Penetration = (SeparationRadius - Distance) / SeparationRadius;
+						Separation += (Offset / Distance) * Penetration;
 					}
 				}
 			}
 		}
 
+		// Give personal-space correction enough authority to prevent the horde
+		// from collapsing into one point when many enemies acquire the same player.
 		FVector DesiredVelocity = SeekDirection * EnemyMoveSpeed;
 		if (!Separation.IsNearlyZero())
 		{
-			DesiredVelocity += Separation.GetSafeNormal2D() * EnemyMoveSpeed * 0.9f;
+			DesiredVelocity += Separation.GetSafeNormal2D() * EnemyMoveSpeed * 1.5f;
 		}
-		if (DesiredVelocity.SizeSquared2D() > FMath::Square(EnemyMoveSpeed))
+
+		if (DesiredVelocity.SizeSquared2D() > MaxSpeedSquared)
 		{
 			DesiredVelocity = DesiredVelocity.GetSafeNormal2D() * EnemyMoveSpeed;
 		}
@@ -291,6 +326,11 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 			DesiredVelocity,
 			DeltaTime,
 			7.0f);
+
+		if (!HordeFragment.Velocity.IsNearlyZero2D())
+		{
+			HordeFragment.Facing = HordeFragment.Velocity.GetSafeNormal2D();
+		}
 
 		FVector NewLocation = CurrentLocation + HordeFragment.Velocity * DeltaTime;
 		NewLocation.Z = CurrentLocation.Z;
@@ -315,7 +355,9 @@ void UMassHordeSubsystem::PublishVisualSnapshot()
 
 	FMassEntityManager& EntityManager = MassEntitySubsystem->GetMutableEntityManager();
 	TArray<FVector> Locations;
+	TArray<FVector> FacingDirections;
 	Locations.Reserve(HordeEntities.Num());
+	FacingDirections.Reserve(HordeEntities.Num());
 
 	for (const FMassEntityHandle Entity : HordeEntities)
 	{
@@ -324,8 +366,10 @@ void UMassHordeSubsystem::PublishVisualSnapshot()
 			Locations.Add(EntityManager
 				.GetFragmentDataChecked<FTransformFragment>(Entity)
 				.GetTransform().GetLocation());
+			FacingDirections.Add(EntityManager
+				.GetFragmentDataChecked<FMassHordeFragment>(Entity).Facing);
 		}
 	}
 
-	VisualReplicator->UpdateEnemyPositions(Locations);
+	VisualReplicator->UpdateEnemyPositions(Locations, FacingDirections);
 }
