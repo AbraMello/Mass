@@ -14,7 +14,9 @@ public class Mass : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"InputCore",
-			"NetCore"
+			"NetCore",
+			"MassEntity",
+			"MassSpawner"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
