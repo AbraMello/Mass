@@ -328,7 +328,7 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 			DeltaTime,
 			7.0f);
 
-		if (!HordeFragment.Velocity.IsNearlyZero2D())
+		if (!HordeFragment.Velocity.GetSafeNormal2D().IsNearlyZero())
 		{
 			HordeFragment.Facing = HordeFragment.Velocity.GetSafeNormal2D();
 		}
