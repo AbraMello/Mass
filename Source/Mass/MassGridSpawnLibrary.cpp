@@ -2,6 +2,7 @@
 
 #include "MassGridSpawnLibrary.h"
 
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "MassEntityConfigAsset.h"
 #include "MassEntityTemplate.h"
