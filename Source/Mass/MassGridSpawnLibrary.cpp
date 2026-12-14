@@ -6,10 +6,9 @@
 #include "Engine/World.h"
 #include "MassEntityConfigAsset.h"
 #include "MassEntityTemplate.h"
+#include "MassEntitySubsystem.h"
 #include "MassSpawnerSubsystem.h"
-#include "MassSpawnLocationProcessor.h"
-#include "MassSpawnerTypes.h"
-#include "StructUtils/StructView.h"
+#include "Mass/EntityFragments.h"
 
 int32 UMassGridSpawnLibrary::SpawnMassGrid(
 	UObject* WorldContextObject,
@@ -32,8 +31,6 @@ int32 UMassGridSpawnLibrary::SpawnMassGrid(
 		return 0;
 	}
 
-	// Mass entities must be created by the authoritative world. Clients receive
-	// their representation through the project's Mass replication setup.
 	if (World->GetNetMode() == NM_Client)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Spawn Mass Grid: Skipped on client; spawn this grid on the server."));
@@ -50,9 +47,10 @@ int32 UMassGridSpawnLibrary::SpawnMassGrid(
 	}
 
 	UMassSpawnerSubsystem* SpawnerSubsystem = World->GetSubsystem<UMassSpawnerSubsystem>();
-	if (!SpawnerSubsystem)
+	UMassEntitySubsystem* EntitySubsystem = World->GetSubsystem<UMassEntitySubsystem>();
+	if (!SpawnerSubsystem || !EntitySubsystem)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Spawn Mass Grid: MassSpawnerSubsystem is unavailable. Check that MassGameplay is enabled."));
+		UE_LOG(LogTemp, Error, TEXT("Spawn Mass Grid: Mass Spawner or Entity subsystem is unavailable."));
 		return 0;
 	}
 
@@ -63,17 +61,29 @@ int32 UMassGridSpawnLibrary::SpawnMassGrid(
 		return 0;
 	}
 
-	FMassTransformsSpawnData SpawnData;
-	SpawnData.bRandomize = false;
-	SpawnData.Transforms.Reserve(TotalCount);
+	// IMPORTANT: Use the EntityTemplate overload. This runs the config's full
+	// InitializationPipeline (including representation/LOD initialization).
+	// The SpawnData + InitializerClass overload used previously only ran the
+	// supplied spawn initializer, which could leave visualization traits uninitialized.
+	TArray<FMassEntityHandle> SpawnedEntities;
+	TSharedPtr<FMassEntityManager::FEntityCreationContext> CreationContext =
+		SpawnerSubsystem->SpawnEntities(EntityTemplate, static_cast<uint32>(TotalCount), SpawnedEntities);
+
+	// Release the creation context so Mass observers and deferred commands finish
+	// before we write the initial transforms.
+	CreationContext.Reset();
+
+	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
 
 	const int32 RowCount = FMath::DivideAndRoundUp(TotalCount, Columns);
-	const float GridWidth = (FMath::Min(Columns, TotalCount) - 1) * Spacing;
+	const int32 UsedColumns = FMath::Min(Columns, TotalCount);
+	const float GridWidth = (UsedColumns - 1) * Spacing;
 	const float GridDepth = (RowCount - 1) * Spacing;
 	const float StartX = Center.X - GridWidth * 0.5f;
 	const float StartY = Center.Y - GridDepth * 0.5f;
 
-	for (int32 Index = 0; Index < TotalCount; ++Index)
+	int32 TransformCount = 0;
+	for (int32 Index = 0; Index < SpawnedEntities.Num(); ++Index)
 	{
 		const int32 Column = Index % Columns;
 		const int32 Row = Index / Columns;
@@ -83,26 +93,28 @@ int32 UMassGridSpawnLibrary::SpawnMassGrid(
 			StartY + Row * Spacing,
 			Center.Z);
 
-		SpawnData.Transforms.Emplace(FTransform(FRotator::ZeroRotator, Location));
+		if (FTransformFragment* TransformFragment = EntityManager.GetFragmentDataPtr<FTransformFragment>(SpawnedEntities[Index]))
+		{
+			TransformFragment->SetTransform(FTransform(FRotator::ZeroRotator, Location));
+			++TransformCount;
+		}
 	}
 
-	TArray<FMassEntityHandle> SpawnedEntities;
-	SpawnerSubsystem->SpawnEntities(
-		EntityTemplate.GetTemplateID(),
-		static_cast<uint32>(TotalCount),
-		FConstStructView::Make(SpawnData),
-		UMassSpawnLocationProcessor::StaticClass(),
-		SpawnedEntities);
-
-	const int32 ActualSpawnedCount = SpawnedEntities.Num();
 	UE_LOG(LogTemp, Display,
-		TEXT("Spawn Mass Grid: Requested=%d Spawned=%d Columns=%d Rows=%d Spacing=%.1f Center=%s"),
+		TEXT("Spawn Mass Grid: Requested=%d Spawned=%d TransformsSet=%d Columns=%d Rows=%d Spacing=%.1f Center=%s"),
 		TotalCount,
-		ActualSpawnedCount,
-		FMath::Min(Columns, TotalCount),
+		SpawnedEntities.Num(),
+		TransformCount,
+		UsedColumns,
 		RowCount,
 		Spacing,
 		*Center.ToString());
 
-	return ActualSpawnedCount;
+	if (TransformCount != SpawnedEntities.Num())
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("Spawn Mass Grid: Some entities do not contain FTransformFragment. Check the Entity Config traits."));
+	}
+
+	return SpawnedEntities.Num();
 }
