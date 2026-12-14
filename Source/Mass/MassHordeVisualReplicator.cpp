@@ -74,11 +74,14 @@ void AMassHordeVisualReplicator::Tick(float DeltaSeconds)
 			DeltaSeconds,
 			12.0f);
 
-		DisplayedRotations[Index] = FMath::RInterpTo(
-			DisplayedRotations[Index],
-			TargetRotations[Index],
-			DeltaSeconds,
-			14.0f);
+		DisplayedRotations[Index] = FRotator(
+			0.0f,
+			FMath::RInterpTo(
+				FRotator(0.0f, DisplayedRotations[Index].Yaw, 0.0f),
+				FRotator(0.0f, TargetRotations[Index].Yaw, 0.0f),
+				DeltaSeconds,
+				8.0f).Yaw,
+			0.0f);
 
 		Visual->SetWorldLocationAndRotation(
 			DisplayedLocations[Index] + FVector(0.0f, 0.0f, VisualMeshZOffset),
@@ -134,7 +137,7 @@ void AMassHordeVisualReplicator::RefreshVisualTargets()
 	for (const FMassHordeReplicatedEnemy& Item : EnemyStates.Items)
 	{
 		TargetLocations.Add(Item.Location);
-		TargetRotations.Add(Item.Facing.Rotation());
+		TargetRotations.Add(FRotator(0.0f, Item.Facing.Rotation().Yaw, 0.0f));
 	}
 
 	EnsureVisualComponents(TargetLocations.Num());
@@ -143,6 +146,10 @@ void AMassHordeVisualReplicator::RefreshVisualTargets()
 	{
 		DisplayedLocations = TargetLocations;
 		DisplayedRotations = TargetRotations;
+		for (FRotator& Rotation : DisplayedRotations)
+		{
+			Rotation = FRotator(0.0f, Rotation.Yaw, 0.0f);
+		}
 
 		for (int32 Index = 0; Index < EnemyVisuals.Num(); ++Index)
 		{

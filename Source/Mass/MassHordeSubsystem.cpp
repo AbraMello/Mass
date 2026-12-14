@@ -10,11 +10,132 @@
 #include "Mass/EntityFragments.h"
 #include "MassHordeVisualReplicator.h"
 
+namespace MassHordeMovement
+{
+	static FCollisionObjectQueryParams MakeWorldCollisionQuery()
+	{
+		FCollisionObjectQueryParams ObjectTypes;
+		ObjectTypes.AddObjectTypesToQuery(ECC_WorldStatic);
+		ObjectTypes.AddObjectTypesToQuery(ECC_WorldDynamic);
+		return ObjectTypes;
+	}
+
+	static bool FindGround(UWorld& World, const FVector& DesiredCenter, FVector& OutCenter)
+	{
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MassHordeGround), false);
+		FCollisionObjectQueryParams GroundObjects;
+		GroundObjects.AddObjectTypesToQuery(ECC_WorldStatic);
+
+		const FVector TraceStart = DesiredCenter + FVector(0.0f, 0.0f, 500.0f);
+		const FVector TraceEnd = DesiredCenter - FVector(0.0f, 0.0f, 1000.0f);
+		FHitResult GroundHit;
+		if (!World.LineTraceSingleByObjectType(
+			GroundHit, TraceStart, TraceEnd, GroundObjects, QueryParams))
+		{
+			return false;
+		}
+
+		// Reject near-vertical surfaces; they are walls, not walkable ground.
+		if (GroundHit.ImpactNormal.Z < 0.60f)
+		{
+			return false;
+		}
+
+		OutCenter = GroundHit.ImpactPoint + FVector(0.0f, 0.0f, 88.0f);
+		return true;
+	}
+
+	static FVector SweepAndSlide(
+		UWorld& World,
+		const FVector& Current,
+		const FVector& DesiredVelocity,
+		const FVector& SeekDirection,
+		int32 EnemyId,
+		float DeltaTime)
+	{
+		const FVector Displacement = DesiredVelocity * DeltaTime;
+		if (Displacement.IsNearlyZero())
+		{
+			return Current;
+		}
+
+		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(38.0f, 88.0f);
+		const FCollisionObjectQueryParams WorldObjects = MakeWorldCollisionQuery();
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MassHordeObstacle), false);
+
+		FHitResult DirectHit;
+		if (!World.SweepSingleByObjectType(
+			DirectHit,
+			Current,
+			Current + Displacement,
+			FQuat::Identity,
+			WorldObjects,
+			Capsule,
+			QueryParams))
+		{
+			return Current + Displacement;
+		}
+
+		// Slide along the obstacle instead of continuing to push into it.
+		FVector WallNormal = DirectHit.ImpactNormal.GetSafeNormal2D();
+		if (WallNormal.IsNearlyZero())
+		{
+			WallNormal = (-Displacement).GetSafeNormal2D();
+		}
+
+		const FVector TangentA(-WallNormal.Y, WallNormal.X, 0.0f);
+		const FVector TangentB = -TangentA;
+		const FVector PreferredDirection =
+			(SeekDirection + DesiredVelocity.GetSafeNormal2D() * 0.15f).GetSafeNormal2D();
+
+		const float ScoreA = FVector::DotProduct(TangentA, PreferredDirection);
+		const float ScoreB = FVector::DotProduct(TangentB, PreferredDirection);
+		const bool bAFirst = !FMath::IsNearlyEqual(ScoreA, ScoreB)
+			? ScoreA > ScoreB
+			: (EnemyId & 1) == 0;
+
+		const FVector FirstTangent = bAFirst ? TangentA : TangentB;
+		const FVector SecondTangent = bAFirst ? TangentB : TangentA;
+		const FVector TangentDisplacement =
+			FirstTangent * FMath::Max(DesiredVelocity.Size2D(), 180.0f) * DeltaTime;
+
+		FHitResult SlideHit;
+		if (!World.SweepSingleByObjectType(
+			SlideHit,
+			Current,
+			Current + TangentDisplacement,
+			FQuat::Identity,
+			WorldObjects,
+			Capsule,
+			QueryParams))
+		{
+			return Current + TangentDisplacement;
+		}
+
+		const FVector OtherTangentDisplacement =
+			SecondTangent * FMath::Max(DesiredVelocity.Size2D(), 180.0f) * DeltaTime;
+		FHitResult OtherSlideHit;
+		if (!World.SweepSingleByObjectType(
+			OtherSlideHit,
+			Current,
+			Current + OtherTangentDisplacement,
+			FQuat::Identity,
+			WorldObjects,
+			Capsule,
+			QueryParams))
+		{
+			return Current + OtherTangentDisplacement;
+		}
+
+		// Move up to the contact point if neither side is open.
+		return DirectHit.Time > 0.01f ? DirectHit.Location : Current;
+	}
+}
+
 void UMassHordeSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
 
-	// The server creates and simulates the one shared population.
 	if (InWorld.GetNetMode() == NM_Client)
 	{
 		return;
@@ -31,8 +152,6 @@ void UMassHordeSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-	// Player pawns are not guaranteed to be possessed when world begin play fires.
-	// Keep retrying until a real player start location is available.
 	if (!bPopulationInitialized)
 	{
 		SpawnInitialTestPopulation(*World);
@@ -109,7 +228,6 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 	}
 
 	FMassEntityManager& EntityManager = MassEntitySubsystem->GetMutableEntityManager();
-
 	TArray<const UScriptStruct*> FragmentTypes;
 	FragmentTypes.Add(FTransformFragment::StaticStruct());
 	FragmentTypes.Add(FMassHordeFragment::StaticStruct());
@@ -119,20 +237,22 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 
 	FMassArchetypeSharedFragmentValues SharedFragmentValues;
 	EntityManager.BatchCreateEntities(
-		HordeArchetype,
-		SharedFragmentValues,
-		InitialTestEnemyCount,
-		HordeEntities);
+		HordeArchetype, SharedFragmentValues, InitialTestEnemyCount, HordeEntities);
 
 	for (int32 Index = 0; Index < HordeEntities.Num(); ++Index)
 	{
 		const int32 GridX = Index % TestGridWidth;
 		const int32 GridY = Index / TestGridWidth;
-
-		const FVector SpawnLocation = SpawnAnchor + FVector(
+		FVector SpawnLocation = SpawnAnchor + FVector(
 			(GridX - (TestGridWidth - 1) * 0.5f) * TestGridSpacing,
 			(GridY - (TestGridWidth - 1) * 0.5f) * TestGridSpacing,
 			0.0f);
+
+		FVector GroundedLocation;
+		if (MassHordeMovement::FindGround(World, SpawnLocation, GroundedLocation))
+		{
+			SpawnLocation = GroundedLocation;
+		}
 
 		FTransformFragment& TransformFragment =
 			EntityManager.GetFragmentDataChecked<FTransformFragment>(HordeEntities[Index]);
@@ -151,9 +271,7 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	VisualReplicator = World.SpawnActor<AMassHordeVisualReplicator>(
-		AMassHordeVisualReplicator::StaticClass(),
-		FTransform::Identity,
-		SpawnParameters);
+		AMassHordeVisualReplicator::StaticClass(), FTransform::Identity, SpawnParameters);
 
 	if (VisualReplicator == nullptr)
 	{
@@ -189,20 +307,14 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 			PlayerLocations.Add(Pawn->GetActorLocation());
 		}
 	}
-
 	if (PlayerLocations.IsEmpty())
 	{
 		return;
 	}
 
 	FMassEntityManager& EntityManager = MassEntitySubsystem->GetMutableEntityManager();
-
-	// Build one 2D spatial hash per fixed simulation step. This keeps local
-	// separation close to O(N) instead of comparing every enemy with every other.
-	const float CellSize = SeparationRadius;
 	TArray<FVector> Positions;
 	Positions.SetNum(HordeEntities.Num());
-
 	TMap<FIntPoint, TArray<int32>> SpatialBuckets;
 	SpatialBuckets.Reserve(HordeEntities.Num());
 
@@ -217,11 +329,10 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 		const FVector Location = EntityManager
 			.GetFragmentDataChecked<FTransformFragment>(Entity)
 			.GetTransform().GetLocation();
-
 		Positions[Index] = Location;
 		const FIntPoint Cell(
-			FMath::FloorToInt(Location.X / CellSize),
-			FMath::FloorToInt(Location.Y / CellSize));
+			FMath::FloorToInt(Location.X / SeparationRadius),
+			FMath::FloorToInt(Location.Y / SeparationRadius));
 		SpatialBuckets.FindOrAdd(Cell).Add(Index);
 	}
 
@@ -241,11 +352,10 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 			EntityManager.GetFragmentDataChecked<FTransformFragment>(Entity);
 		FMassHordeFragment& HordeFragment =
 			EntityManager.GetFragmentDataChecked<FMassHordeFragment>(Entity);
-
 		const FVector CurrentLocation = Positions[Index];
+
 		FVector NearestPlayerLocation = PlayerLocations[0];
 		float NearestDistanceSquared = FVector::DistSquared2D(CurrentLocation, NearestPlayerLocation);
-
 		for (int32 PlayerIndex = 1; PlayerIndex < PlayerLocations.Num(); ++PlayerIndex)
 		{
 			const float DistanceSquared =
@@ -264,16 +374,16 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 		}
 
 		const FIntPoint CurrentCell(
-			FMath::FloorToInt(CurrentLocation.X / CellSize),
-			FMath::FloorToInt(CurrentLocation.Y / CellSize));
-
+			FMath::FloorToInt(CurrentLocation.X / SeparationRadius),
+			FMath::FloorToInt(CurrentLocation.Y / SeparationRadius));
 		FVector Separation = FVector::ZeroVector;
+
 		for (int32 OffsetY = -1; OffsetY <= 1; ++OffsetY)
 		{
 			for (int32 OffsetX = -1; OffsetX <= 1; ++OffsetX)
 			{
-				const FIntPoint NeighborCell = CurrentCell + FIntPoint(OffsetX, OffsetY);
-				const TArray<int32>* Neighbors = SpatialBuckets.Find(NeighborCell);
+				const TArray<int32>* Neighbors = SpatialBuckets.Find(
+					CurrentCell + FIntPoint(OffsetX, OffsetY));
 				if (Neighbors == nullptr)
 				{
 					continue;
@@ -295,7 +405,6 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 
 					if (DistanceSquared <= KINDA_SMALL_NUMBER)
 					{
-						// Stable tie-break so exact overlaps receive different directions.
 						const float Side = Index < OtherIndex ? -1.0f : 1.0f;
 						Separation += FVector(Side, (Index & 1) == 0 ? 0.5f : -0.5f, 0.0f);
 					}
@@ -309,32 +418,44 @@ void UMassHordeSubsystem::TickHordeMovement(UWorld& World, float DeltaTime)
 			}
 		}
 
-		// Give personal-space correction enough authority to prevent the horde
-		// from collapsing into one point when many enemies acquire the same player.
 		FVector DesiredVelocity = SeekDirection * EnemyMoveSpeed;
 		if (!Separation.IsNearlyZero())
 		{
 			DesiredVelocity += Separation.GetSafeNormal2D() * EnemyMoveSpeed * 1.5f;
 		}
-
 		if (DesiredVelocity.SizeSquared2D() > MaxSpeedSquared)
 		{
 			DesiredVelocity = DesiredVelocity.GetSafeNormal2D() * EnemyMoveSpeed;
 		}
 
 		HordeFragment.Velocity = FMath::VInterpTo(
-			HordeFragment.Velocity,
-			DesiredVelocity,
-			DeltaTime,
-			7.0f);
+			HordeFragment.Velocity, DesiredVelocity, DeltaTime, 12.0f);
 
-		if (!HordeFragment.Velocity.GetSafeNormal2D().IsNearlyZero())
+		FVector NewLocation = MassHordeMovement::SweepAndSlide(
+			World,
+			CurrentLocation,
+			HordeFragment.Velocity,
+			SeekDirection,
+			HordeFragment.EnemyId,
+			DeltaTime);
+
+		FVector GroundedLocation;
+		if (MassHordeMovement::FindGround(World, NewLocation, GroundedLocation))
 		{
-			HordeFragment.Facing = HordeFragment.Velocity.GetSafeNormal2D();
+			NewLocation = GroundedLocation;
+		}
+		else
+		{
+			// Do not walk off ledges or leave the baked floor surface.
+			NewLocation = CurrentLocation;
+			HordeFragment.Velocity = FVector::ZeroVector;
 		}
 
-		FVector NewLocation = CurrentLocation + HordeFragment.Velocity * DeltaTime;
-		NewLocation.Z = CurrentLocation.Z;
+		const FVector ActualMoveDirection = (NewLocation - CurrentLocation).GetSafeNormal2D();
+		if (!ActualMoveDirection.IsNearlyZero())
+		{
+			HordeFragment.Facing = ActualMoveDirection;
+		}
 		TransformFragment.GetMutableTransform().SetLocation(NewLocation);
 	}
 }

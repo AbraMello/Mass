@@ -16,8 +16,8 @@ The `architecture/10k-listen-server` branch currently contains:
 - `UMassHordeSubsystem` owns one server-side population of 100 Mass entities.
 - Each entity has the native `FTransformFragment` and a project `FMassHordeFragment` containing ID, health, velocity, and facing direction.
 - The population waits for a player-controlled Pawn before spawning, so it is not permanently placed at world origin if possession happens after world begin play.
-- Server movement runs at a fixed 20 Hz. Each enemy seeks the nearest player and stops its forward chase inside 180 cm.
-- A 2D spatial hash finds nearby entities for local separation. Separation radius is 250 cm and steering is capped at 300 cm/s.
+- Server movement runs at a fixed 20 Hz. Each enemy seeks the nearest player at up to 520 cm/s and stops its forward chase inside 180 cm.
+- A 2D spatial hash finds nearby entities for local separation. Separation radius is 250 cm. Movement uses capsule sweeps against static and dynamic world geometry, slides along simple wall contacts, and traces static ground beneath each step to follow walkable slopes and avoid stepping off ledges.
 - One replicated bridge Actor carries a Fast Array of quantized locations and facing directions at 10 Hz. It does not replicate Actor movement.
 - The bridge creates local, non-replicated Manny skeletal mesh components and plays the included unarmed jog animation. The same authoritative Mass population is therefore visible as animated characters on the listen host and connected clients.
 - Dedicated servers skip creating render-only skeletal mesh components.
@@ -67,8 +67,9 @@ A listen server also renders the host player's game. Profile host frame time, si
 
 ### Milestone 2 — visible pursuit and avoidance
 
-- [x] Server-authoritative nearest-player pursuit.
+- [x] Server-authoritative nearest-player pursuit (up to 520 cm/s).
 - [x] Spatial-hash local separation between Mass entities.
+- [x] Capsule-based world collision, wall sliding, and static-ground slope following for the prototype movement.
 - [x] Fixed 20 Hz movement step and 10 Hz visual snapshots.
 - [x] Animated Manny skeletal visuals on host and clients, with no per-enemy replicated Actors.
 - [ ] Convert steering to scheduled Mass processors/queries.
