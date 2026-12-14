@@ -4,6 +4,7 @@
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "TimerManager.h"
 #include "MassEntityConfigAsset.h"
 #include "MassEntityTemplate.h"
 #include "MassEntitySubsystem.h"
@@ -13,13 +14,14 @@
 #include "MassLODSubsystem.h"
 #include "Mass/EntityFragments.h"
 
-int32 UMassGridSpawnLibrary::SpawnMassGrid(
+static int32 SpawnMassGridInternal(
 	UObject* WorldContextObject,
 	UMassEntityConfigAsset* EntityConfig,
 	int32 TotalCount,
 	int32 Columns,
 	float Spacing,
-	FVector Center)
+	FVector Center,
+	int32 RetryCount)
 {
 	if (!WorldContextObject || !EntityConfig)
 	{
@@ -72,10 +74,36 @@ int32 UMassGridSpawnLibrary::SpawnMassGrid(
 	UMassLODSubsystem* LODSubsystem = World->GetSubsystem<UMassLODSubsystem>();
 	const int32 ViewerCount = LODSubsystem ? LODSubsystem->GetSynchronizedViewers().Num() : -1;
 	UE_LOG(LogTemp, Display,
-		TEXT("Spawn Mass Grid Diagnostics: RepresentationSubsystem=%s LODSubsystem=%s SynchronizedViewers=%d"),
+		TEXT("Spawn Mass Grid Diagnostics: RepresentationSubsystem=%s LODSubsystem=%s SynchronizedViewers=%d Retry=%d"),
 		RepresentationSubsystem ? TEXT("VALID") : TEXT("MISSING"),
 		LODSubsystem ? TEXT("VALID") : TEXT("MISSING"),
-		ViewerCount);
+		ViewerCount,
+		RetryCount);
+
+	// BeginPlay can run before the PlayerController/camera has been registered
+	// by MassLODSubsystem. Retry on subsequent frames instead of creating entities
+	// that remain permanently at Representation=None / LOD=Max.
+	if (ViewerCount == 0 && RetryCount < 300)
+	{
+		TWeakObjectPtr<UObject> WeakWorldContext(WorldContextObject);
+		TWeakObjectPtr<UMassEntityConfigAsset> WeakEntityConfig(EntityConfig);
+		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateLambda(
+			[WeakWorldContext, WeakEntityConfig, TotalCount, Columns, Spacing, Center, RetryCount]()
+			{
+				if (WeakWorldContext.IsValid() && WeakEntityConfig.IsValid())
+				{
+					SpawnMassGridInternal(WeakWorldContext.Get(), WeakEntityConfig.Get(),
+						TotalCount, Columns, Spacing, Center, RetryCount + 1);
+				}
+			}));
+		return 0;
+	}
+
+	if (ViewerCount == 0)
+	{
+		UE_LOG(LogTemp, Error, TEXT("Spawn Mass Grid: No Mass LOD viewer registered after 300 frames; aborting spawn."));
+		return 0;
+	}
 
 	TArray<FMassEntityHandle> SpawnedEntities;
 	TSharedPtr<FMassEntityManager::FEntityCreationContext> CreationContext =
@@ -145,4 +173,16 @@ int32 UMassGridSpawnLibrary::SpawnMassGrid(
 	}
 
 	return SpawnedEntities.Num();
+}
+
+
+int32 UMassGridSpawnLibrary::SpawnMassGrid(
+	UObject* WorldContextObject,
+	UMassEntityConfigAsset* EntityConfig,
+	int32 TotalCount,
+	int32 Columns,
+	float Spacing,
+	FVector Center)
+{
+	return SpawnMassGridInternal(WorldContextObject, EntityConfig, TotalCount, Columns, Spacing, Center, 0);
 }
