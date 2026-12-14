@@ -61,9 +61,13 @@ private:
 	static constexpr int32 InitialTestEnemyCount = 100;
 	static constexpr int32 TestGridWidth = 10;
 	static constexpr float TestGridSpacing = 450.0f;
-	static constexpr float EnemyMoveSpeed = 300.0f;
+	static constexpr float EnemyMoveSpeed = 520.0f;
 	static constexpr float PlayerStopDistance = 180.0f;
 	static constexpr float SeparationRadius = 250.0f;
+	static constexpr float EnemyCapsuleRadius = 38.0f;
+	static constexpr float EnemyCapsuleHalfHeight = 88.0f;
+	static constexpr float GroundTraceUp = 500.0f;
+	static constexpr float GroundTraceDown = 1000.0f;
 	static constexpr float MovementStep = 0.05f;
 	static constexpr float ReplicationStep = 0.10f;
 };
