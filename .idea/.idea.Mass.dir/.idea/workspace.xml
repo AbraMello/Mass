@@ -13,7 +13,12 @@
     <configurations />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="7df989be-1470-4d91-ba08-77988ccdb6f0" name="Changes" comment="" />
+    <list default="true" id="7df989be-1470-4d91-ba08-77988ccdb6f0" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/.idea/.idea.Mass.dir/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/.idea.Mass.dir/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/Mass/DA_Horde_Enemy_Base.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Mass/DA_Horde_Enemy_Base.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/Mass/MassActor/BP_Horde_Spawner.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Mass/MassActor/BP_Horde_Spawner.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/Mass/MassActor/BP_Horde_Visual.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Mass/MassActor/BP_Horde_Visual.uasset" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
