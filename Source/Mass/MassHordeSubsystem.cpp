@@ -62,7 +62,6 @@ namespace MassHordeMovement
 		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(38.0f, 88.0f);
 		const FCollisionObjectQueryParams WorldObjects = MakeWorldCollisionQuery();
 		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MassHordeObstacle), false);
-		QueryParams.AddIgnoredActor(nullptr);
 
 		FHitResult DirectHit;
 		if (!World.SweepSingleByObjectType(
