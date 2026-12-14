@@ -8,6 +8,8 @@
 #include "MassEntityTemplate.h"
 #include "MassEntitySubsystem.h"
 #include "MassSpawnerSubsystem.h"
+#include "MassRepresentationFragments.h"
+#include "MassRepresentationSubsystem.h"
 #include "Mass/EntityFragments.h"
 
 int32 UMassGridSpawnLibrary::SpawnMassGrid(
@@ -65,6 +67,9 @@ int32 UMassGridSpawnLibrary::SpawnMassGrid(
 	// InitializationPipeline (including representation/LOD initialization).
 	// The SpawnData + InitializerClass overload used previously only ran the
 	// supplied spawn initializer, which could leave visualization traits uninitialized.
+	UMassRepresentationSubsystem* RepresentationSubsystem = World->GetSubsystem<UMassRepresentationSubsystem>();
+	UE_LOG(LogTemp, Display, TEXT("Spawn Mass Grid Diagnostics: RepresentationSubsystem=%s"), RepresentationSubsystem ? TEXT("VALID") : TEXT("MISSING"));
+
 	TArray<FMassEntityHandle> SpawnedEntities;
 	TSharedPtr<FMassEntityManager::FEntityCreationContext> CreationContext =
 		SpawnerSubsystem->SpawnEntities(EntityTemplate, static_cast<uint32>(TotalCount), SpawnedEntities);
@@ -97,6 +102,22 @@ int32 UMassGridSpawnLibrary::SpawnMassGrid(
 		{
 			TransformFragment->SetTransform(FTransform(FRotator::ZeroRotator, Location));
 			++TransformCount;
+		}
+
+		if (Index < 10)
+		{
+			const FMassRepresentationFragment* Representation = EntityManager.GetFragmentDataPtr<FMassRepresentationFragment>(SpawnedEntities[Index]);
+			const FMassRepresentationLODFragment* RepresentationLOD = EntityManager.GetFragmentDataPtr<FMassRepresentationLODFragment>(SpawnedEntities[Index]);
+			UE_LOG(LogTemp, Display,
+				TEXT("Spawn Mass Grid Entity[%d]: Transform=%s RepresentationFragment=%s RepresentationLODFragment=%s CurrentRepresentation=%d HighResTemplateActorIndex=%d LOD=%d Visibility=%d"),
+				Index,
+				EntityManager.GetFragmentDataPtr<FTransformFragment>(SpawnedEntities[Index]) ? TEXT("YES") : TEXT("NO"),
+				Representation ? TEXT("YES") : TEXT("NO"),
+				RepresentationLOD ? TEXT("YES") : TEXT("NO"),
+				Representation ? static_cast<int32>(Representation->CurrentRepresentation) : -1,
+				Representation ? static_cast<int32>(Representation->HighResTemplateActorIndex) : -1,
+				RepresentationLOD ? static_cast<int32>(RepresentationLOD->LOD) : -1,
+				RepresentationLOD ? static_cast<int32>(RepresentationLOD->Visibility) : -1);
 		}
 	}
 
