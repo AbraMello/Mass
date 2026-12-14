@@ -3,124 +3,101 @@
 ## Locked project target
 
 - Unreal Engine: 5.9
-- Population: 10,000 enemies total in one shared world (not 10,000 per player).
-- Initial network model: listen server (host plus remote clients).
-- Authority: the host/server owns enemy spawning, simulation, combat outcomes, and persistent enemy state.
-- Clients: render a locally represented view of the same authoritative population.
+- Population target: 10,000 enemies total in one shared world, not 10,000 per player.
+- Initial network model: listen server (host plus one remote client).
+- Authority: the host/server owns spawning, movement, health, combat outcomes, and persistent enemy state.
+- Clients render a local representation of the same authoritative population.
 
-## Repository implementation status
+## Current branch implementation
 
-The `architecture/10k-listen-server` branch now contains the first foundation changes:
+The `architecture/10k-listen-server` branch currently contains:
 
-- `MassGameplay` is enabled in `Mass.uproject`.
-- `MassCore`, `MassEntity`, `MassCommon`, `MassLOD`, `MassSpawner`, `MassRepresentation`, and `MassReplication` are module dependencies.
-- `UMassHordeSubsystem` is a `UTickableWorldSubsystem`, because the initial movement proof needs world ticking and the Mass entity manager is world-scoped.
-- The subsystem creates 100 server-authoritative Mass entities in one archetype at world begin play.
-- Each test entity currently has a transform and a custom fragment containing an ID and health.
-- The subsystem uses Mass's built-in `FTransformFragment` plus a project horde fragment for health/velocity, and simulates each entity at a fixed 20 Hz step, seeking the nearest player and stopping its forward chase inside 150 cm.
-- A 2D spatial hash gathers nearby Mass entities for local separation, avoiding a full all-pairs comparison.
-- A single replicated visual-bridge Actor carries a Fast Array of quantized positions at 10 Hz; it is one bridge for the whole crowd, not one Actor per enemy.
-- The bridge renders capsule-shaped Instanced Static Mesh representations and interpolates received positions on each machine.
-- Client worlds do not create or simulate a second population.
-- The developer confirmed a successful UE 5.9 build of the earlier server-spawn foundation and a listen-server log with `NetMode=2`; the new visual/movement implementation has not yet been built in the developer's UE 5.9 installation.
+- Mass Gameplay enabled in `Mass.uproject`, with Mass Entity, Common, LOD, Spawner, Representation, and Replication module dependencies.
+- `UMassHordeSubsystem` owns one server-side population of 100 Mass entities.
+- Each entity has the native `FTransformFragment` and a project `FMassHordeFragment` containing ID, health, velocity, and facing direction.
+- The population waits for a player-controlled Pawn before spawning, so it is not permanently placed at world origin if possession happens after world begin play.
+- Server movement runs at a fixed 20 Hz. Each enemy seeks the nearest player and stops its forward chase inside 180 cm.
+- A 2D spatial hash finds nearby entities for local separation. Separation radius is 250 cm and steering is capped at 300 cm/s.
+- One replicated bridge Actor carries a Fast Array of quantized locations and facing directions at 10 Hz. It does not replicate Actor movement.
+- The bridge creates local, non-replicated Manny skeletal mesh components and plays the included unarmed jog animation. The same authoritative Mass population is therefore visible as animated characters on the listen host and connected clients.
+- Dedicated servers skip creating render-only skeletal mesh components.
+- The remote clients do not create a second authoritative Mass population.
 
-**Current limitations:** the first visible prototype uses capsule placeholders rather than animated Combat Variant characters. Movement and separation currently run in a world subsystem loop over Mass fragments; converting this prototype into scheduled Mass processors and adopting the engine's Mass Representation/Replication LOD pipeline remain follow-up work. The single bridge currently sends all 100 prototype positions to each client; per-connection relevance and scale testing are still required before increasing the population.
+## Important scope boundary
 
-## Core architecture
+This is the first complete *visible 100-enemy gameplay milestone*, not a finished 10,000-enemy implementation. The 100 local skeletal mesh components are deliberately a visual proof so the characters can be seen and their movement/avoidance can be judged. They are not the final high-count representation strategy.
+
+Movement and separation still execute from the world subsystem over Mass fragments rather than from scheduled `UMassProcessor` queries. The visual bridge currently sends every prototype enemy to every connection. The next scaling stage must replace those prototype choices with scheduled Mass processors, Mass Representation/Replication LOD, per-connection relevance, and measured update budgets before raising the population substantially.
+
+## Architecture requirements
 
 ### 1. One authoritative population
 
-Create and mutate the enemy population on the server only. Clients must never independently decide authoritative enemy health, damage, deaths, target selection, or spawn/despawn state.
+Create and mutate enemies on the server only. Clients must never independently decide authoritative enemy health, damage, death, target selection, or spawn/despawn state. Host and remote clients observe the same population.
 
-The host's local player and remote clients all observe the same population. Do not create a separate 10,000-enemy population per connection.
+### 2. Mass entities, not replicated enemy Actors
 
-### 2. Mass entities, not 10,000 replicated Actors
-
-Use Mass entities for the population. Avoid one replicated Actor per enemy and avoid enabling Actor movement replication for the crowd.
-
-Use Actors only for player-controlled pawns and exceptional nearby gameplay interactions where an Actor is genuinely required.
+The population and gameplay state live in Mass entities. The visual bridge is a single replicated Actor for the entire population; individual Manny visuals are local render components and are not network Actors.
 
 ### 3. Per-connection relevance and update rates
 
-Evaluate enemy relevance separately for each connected player. A nearby enemy may need detailed state for one client while remaining a cheap distant representation for another.
+Evaluate enemy relevance separately for each connected player. Near enemies may need detailed gameplay and presentation, while distant enemies should use cheaper representations and lower update rates. Visual LOD, simulation LOD, and replication LOD are separate concerns and must be measured independently.
 
-Use Mass LOD/replication facilities where they fit the engine version, then validate their actual bandwidth and CPU cost in a two-machine test. Do not assume visual LOD, simulation LOD, and replication LOD are interchangeable.
+### 4. Replicate state changes and sparse movement snapshots
 
-A starting policy to test (not a final balance decision):
-
-- Near: full gameplay detail and more frequent state updates.
-- Mid-range: simplified simulation and less frequent state updates.
-- Far: low-cost representation, coarse updates, or no per-enemy visual representation when not needed.
-
-The server remains authoritative at every tier. Lower tiers must not silently change gameplay outcomes.
-
-### 4. Replicate state changes, not every transform every frame
-
-Prefer compact, quantized state updates and event-driven changes for data such as health, combat state, and death. Movement should be reconstructed/interpolated client-side from sparse authoritative state where acceptable.
-
-Do not start with deterministic lockstep as a requirement. First establish a working authoritative server simulation and measure its CPU/network cost. Lockstep would add determinism and debugging constraints that are not justified until measurements show a need.
+The current bridge sends quantized position/facing snapshots at 10 Hz and clients interpolate locally. It is suitable for the 100-enemy visual milestone, not a bandwidth claim for 10,000 enemies. The scaled version must use Mass replication/relevance facilities and validate bandwidth under the two-player listen-server topology.
 
 ### 5. Shared-world combat and targeting
 
-The server owns target assignment, damage, attack cooldowns, and death. Partition/spatially group entities so processors can avoid scanning all 10,000 entities for every player or attacker. Any per-client presentation choice must not create duplicate enemies or duplicate combat.
+The server owns target assignment, damage, attack cooldowns, and death. Spatial grouping must prevent all-enemy scans for every attacker. Any client presentation choice must not create duplicate enemies or duplicate combat.
 
 ### 6. Listen-server budget
 
-A listen server also renders the host player's game, so it has less headroom than a dedicated server. Profile host frame time, server simulation time, memory, and outgoing bandwidth separately. Keep the design compatible with a later dedicated-server target, but validate the requested listen-server topology first.
+A listen server also renders the host player's game. Profile host frame time, simulation time, memory, and outgoing bandwidth separately. Keep dedicated-server compatibility, but do not use it as a substitute for listen-server profiling.
 
-## Implementation milestones
+## Milestones
 
 ### Milestone 1 — Mass server foundation
 
-- [x] Enable Mass Gameplay and add the initial module dependencies.
-- [x] Move horde ownership to a world-scoped subsystem.
-- [x] Create 100 server-only Mass entities in a shared archetype.
-- [x] Compile in UE 5.9 and verify the server log reports 100 entities.
-- [x] Verify listen-server mode (`NetMode=2`) and server population creation.
-- [ ] Confirm the remote client joins and does not create a second population.
+- [x] Enable Mass Gameplay and module dependencies.
+- [x] Create one server-owned Mass population.
+- [x] Wait for a player Pawn before initial population creation.
+- [x] Verify the earlier 100-entity server-spawn build and listen-server mode.
+- [ ] Verify a remote client sees the same population.
 
-Acceptance: the host owns one 100-entity Mass population; clients do not spawn authoritative copies.
+### Milestone 2 — visible pursuit and avoidance
 
-### Milestone 2 — server simulation and local avoidance
+- [x] Server-authoritative nearest-player pursuit.
+- [x] Spatial-hash local separation between Mass entities.
+- [x] Fixed 20 Hz movement step and 10 Hz visual snapshots.
+- [x] Animated Manny skeletal visuals on host and clients, with no per-enemy replicated Actors.
+- [ ] Convert steering to scheduled Mass processors/queries.
+- [ ] Validate the new visual/movement implementation in UE 5.9.
 
-- [x] Add server-authoritative chase steering using Mass fragments.
-- [x] Add spatial-hash-based local separation between nearby Mass entities.
-- [ ] Convert the prototype logic into scheduled Mass processors/queries.
-- [ ] Add health/death state processing and a Mass entity config/trait path.
-- [ ] Validate the movement/avoidance behavior before increasing the population.
+### Milestone 3 — scalable representation and replication
 
-Acceptance: enemies seek players and maintain personal space without per-enemy Actors or all-pairs avoidance.
+- [ ] Replace the 100 local skeletal component proof with Mass Representation and an appropriate animation/representation LOD path.
+- [ ] Adopt Mass Replication LOD and per-connection relevance/update rates.
+- [ ] Measure bandwidth with the host and one remote client at different locations.
+- [ ] Verify late-joining clients receive the current population state.
+- [ ] Increase population only after the 100-enemy behavior is validated.
 
-### Milestone 3 — visible representation and replication
+### Milestone 4 — gameplay and scale
 
-- [x] Add a single replicated Fast Array bridge for compact enemy position snapshots.
-- [x] Render the prototype with instanced capsule meshes and interpolate received snapshots.
-- [ ] Replace capsule placeholders with the intended Mass character representation/animation.
-- [ ] Move to engine Mass Representation and Mass Replication LOD where appropriate.
-- [ ] Configure per-connection relevance/update rates and measure bandwidth with two clients in different locations.
-
-Acceptance: host and clients see the same moving population, without one replicated Actor per enemy. The current all-enemy snapshot is only a 100-entity prototype, not the final 10k replication policy.
-
-### Milestone 4 — scale and gameplay
-
-- Increase to 5,000 and then 10,000 total entities.
-- Add target selection, avoidance, combat, and navigation in measured stages.
-- Profile host CPU, client CPU/GPU, memory, bandwidth, and packet loss.
-
-Acceptance: 10,000 total enemies remain represented by one shared server-owned population under the agreed test conditions.
+- [ ] Add server-authoritative attack selection, cooldowns, damage, and death.
+- [ ] Add obstacle/navigation handling without expensive per-enemy traces.
+- [ ] Increase to 1,000, then 5,000, then 10,000 total entities.
+- [ ] Profile server CPU, client CPU/GPU, memory, bandwidth, and packet loss at each scale.
 
 ## Testing rules
 
 - Initial topology is exactly two players: one listen-server host and one remote client.
 - Add more clients only after the two-player baseline is stable.
-- Test dedicated server later as a compatibility target, not as a substitute for listen-server profiling.
-- Record entity count, active simulation count, replication count per connection, server frame time, client frame time, and network bandwidth for every scale test.
+- Record entity count, active simulation count, representation count per connection, server frame time, client frame time, and bandwidth for every scale test.
 
 ## Security and repository hygiene
 
-The Android File Server security token has appeared in the public repository history and was reintroduced in a later project change. Treat it as compromised: rotate/regenerate it locally, do not commit the replacement, and consider purging the old value from Git history if the repository remains public.
-
-The repository also tracks IDE-specific `.idea` and user settings files. Review those separately and keep machine-local settings out of future commits.
+The Android File Server security token appeared in public repository history. Treat it as compromised: rotate it locally, do not commit the replacement, and consider purging the old value from Git history if the repository remains public. Keep machine-local IDE settings out of future commits.
 
 ## Technical references
 
