@@ -117,9 +117,10 @@ void UMassHordeSubsystem::SpawnInitialTestPopulation(UWorld& World)
 	const FMassArchetypeHandle HordeArchetype =
 		EntityManager.CreateArchetype(FragmentTypes, FMassArchetypeCreationParams());
 
+	FMassArchetypeSharedFragmentValues SharedFragmentValues;
 	EntityManager.BatchCreateEntities(
 		HordeArchetype,
-		FMassArchetypeSharedFragmentValues(),
+		SharedFragmentValues,
 		InitialTestEnemyCount,
 		HordeEntities);
 
