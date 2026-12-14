@@ -2,8 +2,10 @@
 
 #include "MassHordeVisualReplicator.h"
 
-#include "Components/InstancedStaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -17,23 +19,29 @@ AMassHordeVisualReplicator::AMassHordeVisualReplicator()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickGroup = TG_PostPhysics;
 
-	EnemyInstances = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("EnemyInstances"));
-	SetRootComponent(EnemyInstances);
-	EnemyInstances->SetMobility(EComponentMobility::Movable);
-	EnemyInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	EnemyInstances->SetGenerateOverlapEvents(false);
-	EnemyInstances->SetCanEverAffectNavigation(false);
-	EnemyInstances->SetCastShadow(false);
-	EnemyInstances->SetReceivesDecals(false);
+	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
+	SetRootComponent(SceneRoot);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CapsuleMesh(TEXT("/Engine/BasicShapes/Capsule.Capsule"));
-	if (CapsuleMesh.Succeeded())
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> MannyMesh(
+		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+	if (MannyMesh.Succeeded())
 	{
-		EnemyInstances->SetStaticMesh(CapsuleMesh.Object);
+		EnemyMesh = MannyMesh.Object;
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("MASS HORDE: Could not load /Engine/BasicShapes/Capsule.Capsule."));
+		UE_LOG(LogTemp, Error, TEXT("MASS HORDE: Could not load the Combat Variant Manny skeletal mesh."));
+	}
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> JogAnimation(
+		TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd.MF_Unarmed_Jog_Fwd"));
+	if (JogAnimation.Succeeded())
+	{
+		EnemyJogAnimation = JogAnimation.Object;
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("MASS HORDE: Could not load the Manny unarmed jog animation."));
 	}
 }
 
@@ -47,40 +55,40 @@ void AMassHordeVisualReplicator::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (!bInitializedInstances || TargetLocations.Num() != DisplayedLocations.Num())
+	if (!bInitializedVisuals)
 	{
 		return;
 	}
 
-	bool bAnyChanged = false;
-	for (int32 Index = 0; Index < TargetLocations.Num(); ++Index)
+	for (int32 Index = 0; Index < EnemyVisuals.Num(); ++Index)
 	{
-		const FVector NewLocation = FMath::VInterpTo(
+		USkeletalMeshComponent* Visual = EnemyVisuals[Index];
+		if (!IsValid(Visual) || !TargetLocations.IsValidIndex(Index))
+		{
+			continue;
+		}
+
+		DisplayedLocations[Index] = FMath::VInterpTo(
 			DisplayedLocations[Index],
 			TargetLocations[Index],
 			DeltaSeconds,
 			12.0f);
 
-		if (!NewLocation.Equals(DisplayedLocations[Index], 0.1f))
-		{
-			DisplayedLocations[Index] = NewLocation;
-			EnemyInstances->UpdateInstanceTransform(
-				Index,
-				FTransform(FRotator::ZeroRotator, NewLocation, FVector(0.75f, 0.75f, 1.0f)),
-				false,
-				false,
-				false);
-			bAnyChanged = true;
-		}
-	}
+		DisplayedRotations[Index] = FMath::RInterpTo(
+			DisplayedRotations[Index],
+			TargetRotations[Index],
+			DeltaSeconds,
+			14.0f);
 
-	if (bAnyChanged)
-	{
-		EnemyInstances->MarkRenderStateDirty();
+		Visual->SetWorldLocationAndRotation(
+			DisplayedLocations[Index] + FVector(0.0f, 0.0f, VisualMeshZOffset),
+			DisplayedRotations[Index]);
 	}
 }
 
-void AMassHordeVisualReplicator::UpdateEnemyPositions(const TArray<FVector>& Locations)
+void AMassHordeVisualReplicator::UpdateEnemyPositions(
+	const TArray<FVector>& Locations,
+	const TArray<FVector>& FacingDirections)
 {
 	if (!HasAuthority())
 	{
@@ -98,6 +106,9 @@ void AMassHordeVisualReplicator::UpdateEnemyPositions(const TArray<FVector>& Loc
 		FMassHordeReplicatedEnemy& Item = EnemyStates.Items[Index];
 		Item.EnemyId = Index;
 		Item.Location = Locations[Index];
+		Item.Facing = FacingDirections.IsValidIndex(Index)
+			? FacingDirections[Index].GetSafeNormal2D()
+			: FVector::ForwardVector;
 		EnemyStates.MarkItemDirty(Item);
 	}
 
@@ -118,24 +129,74 @@ void AMassHordeVisualReplicator::OnRep_EnemyStates()
 void AMassHordeVisualReplicator::RefreshVisualTargets()
 {
 	TargetLocations.Reset(EnemyStates.Items.Num());
+	TargetRotations.Reset(EnemyStates.Items.Num());
+
 	for (const FMassHordeReplicatedEnemy& Item : EnemyStates.Items)
 	{
 		TargetLocations.Add(Item.Location);
+		TargetRotations.Add(Item.Facing.Rotation());
 	}
 
-	if (!bInitializedInstances || DisplayedLocations.Num() != TargetLocations.Num())
-	{
-		EnemyInstances->ClearInstances();
-		DisplayedLocations = TargetLocations;
+	EnsureVisualComponents(TargetLocations.Num());
 
-		for (const FVector& Location : DisplayedLocations)
+	if (!bInitializedVisuals || DisplayedLocations.Num() != TargetLocations.Num())
+	{
+		DisplayedLocations = TargetLocations;
+		DisplayedRotations = TargetRotations;
+
+		for (int32 Index = 0; Index < EnemyVisuals.Num(); ++Index)
 		{
-			EnemyInstances->AddInstance(
-				FTransform(FRotator::ZeroRotator, Location, FVector(0.75f, 0.75f, 1.0f)));
+			if (USkeletalMeshComponent* Visual = EnemyVisuals[Index])
+			{
+				Visual->SetWorldLocationAndRotation(
+					DisplayedLocations[Index] + FVector(0.0f, 0.0f, VisualMeshZOffset),
+					DisplayedRotations[Index]);
+			}
 		}
 
-		bInitializedInstances = true;
+		bInitializedVisuals = true;
+	}
+}
+
+void AMassHordeVisualReplicator::EnsureVisualComponents(int32 RequiredCount)
+{
+	// Dedicated servers own the simulation and replication but do not need meshes.
+	if (GetNetMode() == NM_DedicatedServer || EnemyMesh == nullptr)
+	{
 		return;
+	}
+
+	while (EnemyVisuals.Num() < RequiredCount)
+	{
+		const int32 NewIndex = EnemyVisuals.Num();
+		const FName ComponentName(*FString::Printf(TEXT("HordeEnemyVisual_%d"), NewIndex));
+
+		USkeletalMeshComponent* Visual = NewObject<USkeletalMeshComponent>(
+			this,
+			USkeletalMeshComponent::StaticClass(),
+			ComponentName);
+
+		if (Visual == nullptr)
+		{
+			break;
+		}
+
+		Visual->SetupAttachment(SceneRoot);
+		Visual->SetSkeletalMesh(EnemyMesh);
+		Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Visual->SetGenerateOverlapEvents(false);
+		Visual->SetCanEverAffectNavigation(false);
+		Visual->SetCastShadow(true);
+		Visual->bEnableUpdateRateOptimizations = true;
+		Visual->SetComponentTickInterval(1.0f / 30.0f);
+		Visual->RegisterComponent();
+
+		if (EnemyJogAnimation != nullptr)
+		{
+			Visual->PlayAnimation(EnemyJogAnimation, true);
+		}
+
+		EnemyVisuals.Add(Visual);
 	}
 }
 
