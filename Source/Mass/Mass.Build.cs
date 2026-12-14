@@ -16,6 +16,7 @@ public class Mass : ModuleRules
 			"InputCore",
 			"NetCore",
 			"MassEntity",
+			"MassCore",
 			"MassSpawner"
 		});
 
