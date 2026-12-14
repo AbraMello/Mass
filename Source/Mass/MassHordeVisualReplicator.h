@@ -8,6 +8,8 @@
 #include "Net/Serialization/FastArraySerializer.h"
 #include "MassHordeVisualReplicator.generated.h"
 
+class USceneComponent;
+
 USTRUCT()
 struct FMassHordeReplicatedEnemy : public FFastArraySerializerItem
 {
