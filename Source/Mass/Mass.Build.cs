@@ -17,7 +17,8 @@ public class Mass : ModuleRules
 			"NetCore",
 			"MassEntity",
 			"MassCore",
-			"MassSpawner"
+			"MassSpawner",
+			"MassRepresentation"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
