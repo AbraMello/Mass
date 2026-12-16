@@ -17,6 +17,7 @@ public class Mass : ModuleRules
 			"NetCore",
 			"MassEntity",
 			"MassCore",
+			"MassCommon",
 			"MassSpawner",
 			"MassRepresentation",
 			"MassLOD",
