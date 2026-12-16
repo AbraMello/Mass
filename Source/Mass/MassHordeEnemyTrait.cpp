@@ -8,17 +8,17 @@
 
 UMassHordeEnemyTrait::UMassHordeEnemyTrait()
 {
-	// The horde uses spawned Actor representations for its visual LODs.
-	// Do not request a StaticMeshInstance at Low LOD without a configured mesh.
+	// This horde uses Actor representations, not an unconfigured ISM mesh.
+	// The asset instance must be refreshed after this default changes.
+	bRequireValidStaticMeshInstanceDesc = false;
 	Params.LODRepresentation[EMassLOD::Low] = EMassRepresentationType::None;
 }
 
 void UMassHordeEnemyTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
-	// Preserve Epic's movable representation, LOD and actor-template setup.
 	Super::BuildTemplate(BuildContext, World);
 
-	// MassDebugVisualizationTrait already supplies FTransformFragment.
-	// Only add the Actor link used by the horde actor synchronization processor.
+	// TransformFragment and AgentRadiusFragment are intentionally supplied by
+	// MassDebugVisualizationTrait (or a navigation/capsule trait), not duplicated here.
 	BuildContext.AddFragment<FMassActorFragment>();
 }
