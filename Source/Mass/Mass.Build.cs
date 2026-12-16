@@ -19,7 +19,8 @@ public class Mass : ModuleRules
 			"MassCore",
 			"MassSpawner",
 			"MassRepresentation",
-			"MassLOD"
+			"MassLOD",
+			"MassActors"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
