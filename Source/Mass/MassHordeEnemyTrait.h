@@ -13,5 +13,6 @@ class MASS_API UMassHordeEnemyTrait : public UMassMovableVisualizationTrait
 	GENERATED_BODY()
 
 public:
+	UMassHordeEnemyTrait();
 	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 };
