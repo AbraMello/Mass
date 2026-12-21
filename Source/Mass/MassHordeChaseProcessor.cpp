@@ -69,7 +69,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	const FVector ProjectionExtent(150.0f, 150.0f, 500.0f);
 
 	TMap<FIntPoint, TArray<FVector>> SpatialGrid;
-	const auto ToCell = [](const FVector& Location) -> FIntPoint
+	const auto ToCell = [CellSize](const FVector& Location) -> FIntPoint
 	{
 		return FIntPoint(
 			FMath::FloorToInt(Location.X / CellSize),
@@ -115,11 +115,10 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				}
 			}
 
-			FVector ChaseDirection = (TargetLocation - CurrentLocation).GetSafeNormal2D();
-			if (ChaseDirection.IsNearlyZero() || BestDistanceSquared <= FMath::Square(StopDistance))
-			{
-				continue;
-			}
+			const bool bWithinStopDistance = BestDistanceSquared <= FMath::Square(StopDistance);
+			FVector ChaseDirection = bWithinStopDistance
+				? FVector::ZeroVector
+				: (TargetLocation - CurrentLocation).GetSafeNormal2D();
 
 			FVector2D SeparationDirection = FVector2D::ZeroVector;
 			const FIntPoint CenterCell = ToCell(CurrentLocation);
@@ -161,6 +160,10 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				ChaseDirection = (FVector(ChaseDirection.X, ChaseDirection.Y, 0.0f)
 					+ FVector(SeparationDirection.X, SeparationDirection.Y, 0.0f) * SeparationStrength)
 					.GetSafeNormal2D();
+			}
+			else if (bWithinStopDistance || ChaseDirection.IsNearlyZero())
+			{
+				continue;
 			}
 
 			const FVector DesiredLocation = CurrentLocation + ChaseDirection * MoveSpeed * DeltaTime;
