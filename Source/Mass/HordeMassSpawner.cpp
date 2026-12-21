@@ -19,9 +19,9 @@ AHordeMassSpawner::AHordeMassSpawner()
 	}
 }
 
-void AHordeMassSpawner::BeginPlay()
+void AHordeMassSpawner::PostInitializeComponents()
 {
-	Super::BeginPlay();
+	Super::PostInitializeComponents();
 
 	// Mass entities are created by the server only. Standalone also has authority.
 	if (!bSpawnOnBeginPlay || !HasAuthority())
