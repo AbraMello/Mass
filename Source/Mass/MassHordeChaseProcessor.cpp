@@ -125,8 +125,16 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				(Sector.Y + 0.5f) * RouteSectorSize,
 				PlayerTarget.Z);
 
+			FVector PathStart = SectorCenter;
+			FNavLocation ProjectedSectorStart;
+			if (NavigationSystem->ProjectPointToNavigation(
+				SectorCenter, ProjectedSectorStart, FVector(1000.0f, 1000.0f, 1000.0f)))
+			{
+				PathStart = ProjectedSectorStart.Location;
+			}
+
 			UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(
-				World, SectorCenter, PlayerTarget);
+				World, PathStart, PlayerTarget);
 
 			FVector Waypoint = PlayerTarget;
 			if (Path && Path->IsValid() && Path->PathPoints.Num() > 1)
