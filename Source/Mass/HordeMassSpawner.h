@@ -21,7 +21,7 @@ public:
 	AHordeMassSpawner();
 
 protected:
-	virtual void BeginPlay() override;
+	virtual void PostInitializeComponents() override;
 
 public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Horde|Spawning")
