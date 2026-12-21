@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "NavigationSystem.h"
 
 UMassHordeChaseProcessor::UMassHordeChaseProcessor()
 	: EntityQuery(*this)
@@ -26,6 +27,12 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 {
 	UWorld* World = Context.GetWorld();
 	if (!World || World->GetNetMode() == NM_Client)
+	{
+		return;
+	}
+
+	UNavigationSystemV1* NavigationSystem = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!NavigationSystem)
 	{
 		return;
 	}
@@ -53,7 +60,10 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		return;
 	}
 
-	EntityQuery.ForEachEntityChunk(Context, [&PlayerLocations, DeltaTime, this](FMassExecutionContext& ChunkContext)
+	// Search far enough vertically to find the NavMesh on ramps and uneven terrain.
+	const FVector NavProjectionExtent(100.0f, 100.0f, 1000.0f);
+
+	EntityQuery.ForEachEntityChunk(Context, [&PlayerLocations, DeltaTime, NavigationSystem, NavProjectionExtent, this](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FTransformFragment> TransformFragments =
 			ChunkContext.GetMutableFragmentView<FTransformFragment>();
@@ -76,16 +86,22 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				}
 			}
 
-			const FVector ToTarget = TargetLocation - CurrentLocation;
-			const FVector Direction = ToTarget.GetSafeNormal2D();
+			const FVector Direction = (TargetLocation - CurrentLocation).GetSafeNormal2D();
 			if (Direction.IsNearlyZero() || BestDistanceSquared <= FMath::Square(StopDistance))
 			{
 				continue;
 			}
 
-			const FVector NewLocation = CurrentLocation + Direction * MoveSpeed * DeltaTime;
-			Transform.SetLocation(NewLocation);
-			Transform.SetRotation(Direction.Rotation().Quaternion());
+			const FVector CandidateLocation = CurrentLocation + Direction * MoveSpeed * DeltaTime;
+			FNavLocation GroundLocation;
+
+			// Only commit the move when the destination step lies on the NavMesh.
+			// This prevents enemies from continuing horizontally through gaps or off ledges.
+			if (NavigationSystem->ProjectPointToNavigation(CandidateLocation, GroundLocation, NavProjectionExtent))
+			{
+				Transform.SetLocation(GroundLocation.Location);
+				Transform.SetRotation(Direction.Rotation().Quaternion());
+			}
 		}
 	});
 }
