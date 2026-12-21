@@ -7,8 +7,7 @@
 #include "MassHordeChaseProcessor.generated.h"
 
 /**
- * Server-side lightweight chase movement for the Mass horde.
- * Each entity moves toward its nearest player-controlled pawn.
+ * Flock-style horde steering: chase, cohesion, alignment, separation and player encirclement.
  */
 UCLASS()
 class MASS_API UMassHordeChaseProcessor : public UMassProcessor
@@ -28,6 +27,4 @@ private:
 	UPROPERTY()
 	float MoveSpeed = 350.0f;
 
-	UPROPERTY()
-	float StopDistance = 150.0f;
 };
