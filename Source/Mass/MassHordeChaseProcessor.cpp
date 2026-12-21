@@ -60,11 +60,39 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		return;
 	}
 
-	// Project each movement step onto the NavMesh so entity Z follows ramps
-	// and slopes. If no polygon is found, keep the last valid position.
+	// Build a lightweight 2D spatial grid from the current entity positions.
+	// This avoids an expensive all-enemies-versus-all-enemies comparison.
+	constexpr float CellSize = 250.0f;
+	constexpr float SeparationRadius = 190.0f;
+	constexpr float SeparationRadiusSquared = SeparationRadius * SeparationRadius;
+	constexpr float SeparationStrength = 2.0f;
 	const FVector ProjectionExtent(150.0f, 150.0f, 500.0f);
 
-	EntityQuery.ForEachEntityChunk(Context, [&PlayerLocations, DeltaTime, NavigationSystem, ProjectionExtent, this](FMassExecutionContext& ChunkContext)
+	TMap<FIntPoint, TArray<FVector>> SpatialGrid;
+	const auto ToCell = [](const FVector& Location) -> FIntPoint
+	{
+		return FIntPoint(
+			FMath::FloorToInt(Location.X / CellSize),
+			FMath::FloorToInt(Location.Y / CellSize));
+	};
+
+	// Pass one: collect all positions before moving anything this frame.
+	EntityQuery.ForEachEntityChunk(Context, [&SpatialGrid, &ToCell](FMassExecutionContext& ChunkContext)
+	{
+		const TArrayView<FTransformFragment> TransformFragments =
+			ChunkContext.GetMutableFragmentView<FTransformFragment>();
+
+		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
+		{
+			const FVector Location = TransformFragments[Index].GetTransform().GetLocation();
+			SpatialGrid.FindOrAdd(ToCell(Location)).Add(Location);
+		}
+	});
+
+	// Pass two: chase the nearest player while steering away from nearby enemies.
+	EntityQuery.ForEachEntityChunk(Context,
+		[&PlayerLocations, &SpatialGrid, &ToCell, DeltaTime, NavigationSystem, ProjectionExtent, this]
+		(FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FTransformFragment> TransformFragments =
 			ChunkContext.GetMutableFragmentView<FTransformFragment>();
@@ -87,13 +115,55 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				}
 			}
 
-			const FVector Direction = (TargetLocation - CurrentLocation).GetSafeNormal2D();
-			if (Direction.IsNearlyZero() || BestDistanceSquared <= FMath::Square(StopDistance))
+			FVector ChaseDirection = (TargetLocation - CurrentLocation).GetSafeNormal2D();
+			if (ChaseDirection.IsNearlyZero() || BestDistanceSquared <= FMath::Square(StopDistance))
 			{
 				continue;
 			}
 
-			const FVector DesiredLocation = CurrentLocation + Direction * MoveSpeed * DeltaTime;
+			FVector2D SeparationDirection = FVector2D::ZeroVector;
+			const FIntPoint CenterCell = ToCell(CurrentLocation);
+
+			// Only inspect this cell and its eight neighbors.
+			for (int32 CellX = -1; CellX <= 1; ++CellX)
+			{
+				for (int32 CellY = -1; CellY <= 1; ++CellY)
+				{
+					const FIntPoint NeighborCell(CenterCell.X + CellX, CenterCell.Y + CellY);
+					const TArray<FVector>* NeighborPositions = SpatialGrid.Find(NeighborCell);
+					if (!NeighborPositions)
+					{
+						continue;
+					}
+
+					for (const FVector& OtherLocation : *NeighborPositions)
+					{
+						const FVector2D AwayVector(
+							CurrentLocation.X - OtherLocation.X,
+							CurrentLocation.Y - OtherLocation.Y);
+						const float DistanceSquared = AwayVector.SizeSquared();
+
+						if (DistanceSquared <= KINDA_SMALL_NUMBER || DistanceSquared >= SeparationRadiusSquared)
+						{
+							continue;
+						}
+
+						const float Distance = FMath::Sqrt(DistanceSquared);
+						const float Weight = 1.0f - (Distance / SeparationRadius);
+					SeparationDirection += AwayVector.GetSafeNormal() * Weight;
+					}
+				}
+			}
+
+			if (!SeparationDirection.IsNearlyZero())
+			{
+				SeparationDirection.Normalize();
+				ChaseDirection = (FVector(ChaseDirection.X, ChaseDirection.Y, 0.0f)
+					+ FVector(SeparationDirection.X, SeparationDirection.Y, 0.0f) * SeparationStrength)
+					.GetSafeNormal2D();
+			}
+
+			const FVector DesiredLocation = CurrentLocation + ChaseDirection * MoveSpeed * DeltaTime;
 			FNavLocation GroundLocation;
 			if (!NavigationSystem->ProjectPointToNavigation(DesiredLocation, GroundLocation, ProjectionExtent))
 			{
@@ -101,7 +171,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			}
 
 			Transform.SetLocation(GroundLocation.Location);
-			Transform.SetRotation(Direction.Rotation().Quaternion());
+			Transform.SetRotation(ChaseDirection.Rotation().Quaternion());
 		}
 	});
 }
