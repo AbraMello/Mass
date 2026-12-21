@@ -8,7 +8,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "NavigationSystem.h"
-#include "NavigationTypes.h"
+#include "NavigationSystemTypes.h"
 
 UMassHordeChaseProcessor::UMassHordeChaseProcessor()
 	: EntityQuery(*this)
