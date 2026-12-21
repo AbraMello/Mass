@@ -27,7 +27,7 @@ void UMassHordeChaseProcessor::ConfigureQueries(const TSharedRef<FMassEntityMana
 void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 	UWorld* World = Context.GetWorld();
-	if (!World || World->GetNetMode() == NM_Client)
+	if (!World)
 	{
 		return;
 	}
@@ -60,15 +60,25 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		return;
 	}
 
-	// Build a lightweight 2D spatial grid from the current entity positions.
-	// This avoids an expensive all-enemies-versus-all-enemies comparison.
+	// Horde steering: chase, local alignment, cohesion, separation and a loose
+	// engagement ring that makes the mass surround the player instead of piling
+	// onto one exact point. The spatial grid limits neighbor searches.
 	constexpr float CellSize = 250.0f;
-	constexpr float SeparationRadius = 190.0f;
-	constexpr float SeparationRadiusSquared = SeparationRadius * SeparationRadius;
-	constexpr float SeparationStrength = 2.0f;
+	constexpr float SeparationRadius = 185.0f;
+	constexpr float CohesionRadius = 420.0f;
+	constexpr float EngagementRadius = 300.0f;
+	constexpr float SeparationWeight = 2.4f;
+	constexpr float AlignmentWeight = 0.25f;
+	constexpr float CohesionWeight = 0.18f;
+	constexpr float OrbitWeight = 0.22f;
+	const float SeparationRadiusSquared = FMath::Square(SeparationRadius);
+	const float CohesionRadiusSquared = FMath::Square(CohesionRadius);
+	const float EngagementRadiusSquared = FMath::Square(EngagementRadius);
 	const FVector ProjectionExtent(150.0f, 150.0f, 500.0f);
 
 	TMap<FIntPoint, TArray<FVector>> SpatialGrid;
+	SpatialGrid.Reserve(256);
+
 	const auto ToCell = [CellSize](const FVector& Location) -> FIntPoint
 	{
 		return FIntPoint(
@@ -76,11 +86,11 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			FMath::FloorToInt(Location.Y / CellSize));
 	};
 
-	// Pass one: collect all positions before moving anything this frame.
+	// Snapshot all positions before steering so results do not depend on chunk order.
 	EntityQuery.ForEachEntityChunk(Context, [&SpatialGrid, &ToCell](FMassExecutionContext& ChunkContext)
 	{
-		const TArrayView<FTransformFragment> TransformFragments =
-			ChunkContext.GetMutableFragmentView<FTransformFragment>();
+		const TConstArrayView<FTransformFragment> TransformFragments =
+			ChunkContext.GetFragmentView<FTransformFragment>();
 
 		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
 		{
@@ -89,10 +99,10 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		}
 	});
 
-	// Pass two: chase the nearest player while steering away from nearby enemies.
 	EntityQuery.ForEachEntityChunk(Context,
-		[&PlayerLocations, &SpatialGrid, &ToCell, DeltaTime, NavigationSystem, ProjectionExtent, this]
-		(FMassExecutionContext& ChunkContext)
+		[&PlayerLocations, &SpatialGrid, &ToCell, DeltaTime, NavigationSystem,
+		 ProjectionExtent, SeparationRadiusSquared, CohesionRadiusSquared,
+		 EngagementRadiusSquared, this](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FTransformFragment> TransformFragments =
 			ChunkContext.GetMutableFragmentView<FTransformFragment>();
@@ -115,18 +125,33 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				}
 			}
 
-			const bool bWithinStopDistance = BestDistanceSquared <= FMath::Square(StopDistance);
-			FVector ChaseDirection = bWithinStopDistance
-				? FVector::ZeroVector
-				: (TargetLocation - CurrentLocation).GetSafeNormal2D();
+			const FVector ToPlayer = (TargetLocation - CurrentLocation).GetSafeNormal2D();
+			FVector DesiredDirection = ToPlayer;
 
-			FVector2D SeparationDirection = FVector2D::ZeroVector;
+			// At close range, flow around the player instead of converging on their
+			// exact location. The tangent adds a gentle circulating motion.
+			if (BestDistanceSquared <= EngagementRadiusSquared)
+			{
+				FVector Outward = (CurrentLocation - TargetLocation).GetSafeNormal2D();
+				if (Outward.IsNearlyZero())
+				{
+					Outward = FVector::ForwardVector;
+				}
+				const FVector Tangent(-Outward.Y, Outward.X, 0.0f);
+				DesiredDirection = (Outward + Tangent * OrbitWeight).GetSafeNormal2D();
+			}
+
+			FVector2D Separation = FVector2D::ZeroVector;
+			FVector2D Alignment = FVector2D::ZeroVector;
+			FVector2D NeighborCenter = FVector2D::ZeroVector;
+			int32 CohesionNeighborCount = 0;
+
 			const FIntPoint CenterCell = ToCell(CurrentLocation);
 
-			// Only inspect this cell and its eight neighbors.
-			for (int32 CellX = -1; CellX <= 1; ++CellX)
+			// A 5x5 cell neighborhood covers the full cohesion radius.
+			for (int32 CellX = -2; CellX <= 2; ++CellX)
 			{
-				for (int32 CellY = -1; CellY <= 1; ++CellY)
+				for (int32 CellY = -2; CellY <= 2; ++CellY)
 				{
 					const FIntPoint NeighborCell(CenterCell.X + CellX, CenterCell.Y + CellY);
 					const TArray<FVector>* NeighborPositions = SpatialGrid.Find(NeighborCell);
@@ -137,36 +162,57 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 					for (const FVector& OtherLocation : *NeighborPositions)
 					{
-						const FVector2D AwayVector(
-							CurrentLocation.X - OtherLocation.X,
-							CurrentLocation.Y - OtherLocation.Y);
-						const float DistanceSquared = AwayVector.SizeSquared();
+						const FVector2D Offset(
+							OtherLocation.X - CurrentLocation.X,
+							OtherLocation.Y - CurrentLocation.Y);
+						const float DistanceSquared = Offset.SizeSquared();
 
-						if (DistanceSquared <= KINDA_SMALL_NUMBER || DistanceSquared >= SeparationRadiusSquared)
+						if (DistanceSquared <= KINDA_SMALL_NUMBER)
 						{
 							continue;
 						}
 
-						const float Distance = FMath::Sqrt(DistanceSquared);
-						const float Weight = 1.0f - (Distance / SeparationRadius);
-					SeparationDirection += AwayVector.GetSafeNormal() * Weight;
+						if (DistanceSquared < SeparationRadiusSquared)
+						{
+							const float Distance = FMath::Sqrt(DistanceSquared);
+						const float Strength = 1.0f - (Distance / SeparationRadius);
+						Separation -= Offset.GetSafeNormal() * Strength;
+						}
+
+					if (DistanceSquared < CohesionRadiusSquared)
+					{
+						NeighborCenter += FVector2D(OtherLocation.X, OtherLocation.Y);
+						Alignment += FVector2D(
+							TargetLocation.X - OtherLocation.X,
+							TargetLocation.Y - OtherLocation.Y).GetSafeNormal();
+						++CohesionNeighborCount;
 					}
+				}
 				}
 			}
 
-			if (!SeparationDirection.IsNearlyZero())
+			FVector2D Steering(DesiredDirection.X, DesiredDirection.Y);
+
+			if (CohesionNeighborCount > 0)
 			{
-				SeparationDirection.Normalize();
-				ChaseDirection = (FVector(ChaseDirection.X, ChaseDirection.Y, 0.0f)
-					+ FVector(SeparationDirection.X, SeparationDirection.Y, 0.0f) * SeparationStrength)
-					.GetSafeNormal2D();
+				const FVector2D AverageCenter = NeighborCenter / static_cast<float>(CohesionNeighborCount);
+				const FVector2D Cohesion = (AverageCenter - FVector2D(CurrentLocation.X, CurrentLocation.Y)).GetSafeNormal();
+				Alignment = Alignment.GetSafeNormal();
+				Steering += Alignment * AlignmentWeight;
+				Steering += Cohesion * CohesionWeight;
 			}
-			else if (bWithinStopDistance || ChaseDirection.IsNearlyZero())
+
+			Steering += Separation.GetSafeNormal() * SeparationWeight;
+			Steering = Steering.GetSafeNormal();
+
+			if (Steering.IsNearlyZero())
 			{
 				continue;
 			}
 
-			const FVector DesiredLocation = CurrentLocation + ChaseDirection * MoveSpeed * DeltaTime;
+			const FVector MoveDirection(Steering.X, Steering.Y, 0.0f);
+			const FVector DesiredLocation = CurrentLocation + MoveDirection * MoveSpeed * DeltaTime;
+
 			FNavLocation GroundLocation;
 			if (!NavigationSystem->ProjectPointToNavigation(DesiredLocation, GroundLocation, ProjectionExtent))
 			{
@@ -174,7 +220,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			}
 
 			Transform.SetLocation(GroundLocation.Location);
-			Transform.SetRotation(ChaseDirection.Rotation().Quaternion());
+			Transform.SetRotation(MoveDirection.Rotation().Quaternion());
 		}
 	});
 }
