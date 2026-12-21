@@ -21,7 +21,8 @@ public class Mass : ModuleRules
 			"MassSpawner",
 			"MassRepresentation",
 			"MassLOD",
-			"MassActors"
+			"MassActors",
+			"NavigationSystem"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
