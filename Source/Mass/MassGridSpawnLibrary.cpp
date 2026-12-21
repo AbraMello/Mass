@@ -112,10 +112,10 @@ static int32 SpawnMassGridInternal(
 	TSharedPtr<FMassEntityManager::FEntityCreationContext> CreationContext =
 		SpawnerSubsystem->SpawnEntities(EntityTemplate, static_cast<uint32>(TotalCount), SpawnedEntities);
 
-	// Release the creation context so Mass observers and deferred commands finish
-	// before we write the initial transforms.
-	CreationContext.Reset();
-
+	// Keep the creation context alive while assigning the initial transforms.
+	// Releasing it flushes Mass observers/deferred commands, including representation
+	// creation. If released first, spawned Actor representations can be created at
+	// the default origin (0,0,0) before the grid positions are written.
 	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
 
 	const int32 RowCount = FMath::DivideAndRoundUp(TotalCount, Columns);
@@ -168,6 +168,10 @@ static int32 SpawnMassGridInternal(
 		RowCount,
 		Spacing,
 		*Center.ToString());
+
+	// Now that every entity has its real grid transform, flush creation observers
+	// so Mass Representation spawns Actors at those positions instead of the origin.
+	CreationContext.Reset();
 
 	if (TransformCount != SpawnedEntities.Num())
 	{
