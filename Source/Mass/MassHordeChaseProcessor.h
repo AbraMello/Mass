@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "MassProcessor.h"
+
+#include "Containers/Map.h"
 #include "MassHordeChaseProcessor.generated.h"
 
 /**
@@ -27,4 +29,8 @@ private:
 	UPROPERTY()
 	float MoveSpeed = 350.0f;
 
+	// Shared route cache: one NavMesh path per coarse horde sector.
+	TMap<FIntPoint, FVector> CachedSectorWaypoints;
+	double LastPathRefreshTime = -1.0;
+	FVector CachedPathGoal = FVector::ZeroVector;
 };
