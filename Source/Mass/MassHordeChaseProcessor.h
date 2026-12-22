@@ -8,6 +8,12 @@
 #include "Containers/Map.h"
 #include "MassHordeChaseProcessor.generated.h"
 
+struct FMassHordePathProgress
+{
+	FIntPoint Sector = FIntPoint(INDEX_NONE, INDEX_NONE);
+	int32 SegmentIndex = INDEX_NONE;
+};
+
 /**
  * Mass horde movement using Unreal Navigation System paths shared by nearby
  * entities, with persistent per-entity progress along the route.
@@ -34,7 +40,7 @@ private:
 	TMap<FIntPoint, TArray<FVector>> CachedSectorPaths;
 
 	// Current path segment for each Mass entity (index + serial number).
-	TMap<uint64, int32> EntityPathSegmentIndices;
+	TMap<uint64, FMassHordePathProgress> EntityPathProgress;
 
 	double LastPathRefreshTime = -1.0;
 	FVector CachedPathGoal = FVector::ZeroVector;
