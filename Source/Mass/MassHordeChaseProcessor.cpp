@@ -68,7 +68,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	constexpr float SeparationRadius = 170.0f;
 	constexpr float SeparationStrength = 0.18f;
 	constexpr float TurnRate = 8.0f;
-	constexpr float WaypointReachDistance = 220.0f;
+	constexpr float WaypointReachDistance = 100.0f;
 	constexpr float RouteRefreshInterval = 1.0f;
 
 	const float SeparationRadiusSquared = FMath::Square(SeparationRadius);
@@ -147,7 +147,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	if (bRefreshRoutes)
 	{
 		CachedSectorPaths.Reset();
-		EntityPathSegmentIndices.Reset();
+		EntityPathProgress.Reset();
 
 		int32 SuccessfulPaths = 0;
 		int32 FailedPaths = 0;
@@ -202,13 +202,21 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			FTransform& Transform = TransformFragments[Index].GetMutableTransform();
 			const FVector CurrentLocation = Transform.GetLocation();
 
-			const TArray<FVector>* CachedPath = CachedSectorPaths.Find(ToRouteSector(CurrentLocation));
+			const FIntPoint CurrentSector = ToRouteSector(CurrentLocation);
+			const TArray<FVector>* CachedPath = CachedSectorPaths.Find(CurrentSector);
 			if (!CachedPath || CachedPath->Num() < 2)
 			{
 				continue;
 			}
 
-			int32& SegmentIndex = EntityPathSegmentIndices.FindOrAdd(EntityKey, INDEX_NONE);
+			FMassHordePathProgress& PathProgress = EntityPathProgress.FindOrAdd(EntityKey);
+			if (PathProgress.Sector != CurrentSector)
+			{
+				PathProgress.Sector = CurrentSector;
+				PathProgress.SegmentIndex = INDEX_NONE;
+			}
+
+			int32& SegmentIndex = PathProgress.SegmentIndex;
 			const int32 LastSegmentIndex = CachedPath->Num() - 2;
 
 			// On first use, locate the closest segment. Thereafter only inspect
