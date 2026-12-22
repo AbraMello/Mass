@@ -197,9 +197,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
 		{
 			const FMassEntityHandle Entity = ChunkContext.GetEntity(Index);
-			const uint64 EntityKey =
-				(static_cast<uint64>(Entity.GetSerialNumber()) << 32)
-				| static_cast<uint64>(Entity.GetIndex());
+			const uint64 EntityKey = Entity.AsNumber();
 
 			FTransform& Transform = TransformFragments[Index].GetMutableTransform();
 			const FVector CurrentLocation = Transform.GetLocation();
