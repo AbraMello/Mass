@@ -151,7 +151,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	}
 
 	EntityQuery.ForEachEntityChunk(Context,
-		[&SpatialGrid, &CachedSectorWaypoints, &ToNeighborCell, &ToRouteSector,
+		[&SpatialGrid, &ToNeighborCell, &ToRouteSector,
 		 DeltaTime, NavigationSystem, ProjectionExtent, SeparationRadiusSquared,
 		 CohesionRadiusSquared, this](FMassExecutionContext& ChunkContext)
 	{
