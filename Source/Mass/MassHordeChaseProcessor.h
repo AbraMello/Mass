@@ -9,7 +9,8 @@
 #include "MassHordeChaseProcessor.generated.h"
 
 /**
- * Flock-style horde steering: chase, cohesion, alignment, separation and player encirclement.
+ * Mass horde movement using Unreal Navigation System paths shared by nearby
+ * entities, with persistent per-entity progress along the route.
  */
 UCLASS()
 class MASS_API UMassHordeChaseProcessor : public UMassProcessor
@@ -29,8 +30,12 @@ private:
 	UPROPERTY()
 	float MoveSpeed = 350.0f;
 
-	// Shared route cache: one NavMesh path per coarse horde sector.
+	// One Unreal NavMesh path per occupied horde sector.
 	TMap<FIntPoint, TArray<FVector>> CachedSectorPaths;
+
+	// Current path segment for each Mass entity (index + serial number).
+	TMap<uint64, int32> EntityPathSegmentIndices;
+
 	double LastPathRefreshTime = -1.0;
 	FVector CachedPathGoal = FVector::ZeroVector;
 };
