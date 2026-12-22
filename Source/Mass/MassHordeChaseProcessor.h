@@ -30,7 +30,7 @@ private:
 	float MoveSpeed = 350.0f;
 
 	// Shared route cache: one NavMesh path per coarse horde sector.
-	TMap<FIntPoint, FVector> CachedSectorWaypoints;
+	TMap<FIntPoint, TArray<FVector>> CachedSectorPaths;
 	double LastPathRefreshTime = -1.0;
 	FVector CachedPathGoal = FVector::ZeroVector;
 };
