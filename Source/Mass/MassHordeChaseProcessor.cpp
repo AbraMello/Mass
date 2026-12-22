@@ -106,10 +106,15 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		}
 	});
 
-	// Rebuild routes at a low frequency. Each occupied 12m x 12m sector shares
-	// one route, avoiding one expensive pathfinding request per enemy.
+	// Build one complete NavMesh route per occupied sector. The player goal is
+	// projected onto the NavMesh first so path requests terminate on a walkable polygon.
 	const double CurrentTime = World->GetTimeSeconds();
-	const FVector PlayerTarget = PlayerLocations[0];
+	FNavLocation ProjectedPlayerTarget;
+	const bool bHasProjectedPlayerTarget = NavigationSystem->ProjectPointToNavigation(
+		PlayerLocations[0], ProjectedPlayerTarget, FVector(500.0f, 500.0f, 1000.0f));
+	const FVector PlayerTarget = bHasProjectedPlayerTarget
+		? ProjectedPlayerTarget.Location
+		: PlayerLocations[0];
 	const bool bGoalMoved = FVector::DistSquared2D(PlayerTarget, CachedPathGoal) > FMath::Square(300.0f);
 	const bool bRefreshRoutes = LastPathRefreshTime < 0.0
 		|| (CurrentTime - LastPathRefreshTime) >= 0.5
@@ -117,33 +122,31 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 	if (bRefreshRoutes)
 	{
-		CachedSectorWaypoints.Reset();
-		for (const FIntPoint& Sector : OccupiedRouteSectors)
+		CachedSectorPaths.Reset();
+		if (bHasProjectedPlayerTarget)
 		{
-			const FVector SectorCenter(
-				(Sector.X + 0.5f) * RouteSectorSize,
-				(Sector.Y + 0.5f) * RouteSectorSize,
-				PlayerTarget.Z);
-
-			FVector PathStart = SectorCenter;
-			FNavLocation ProjectedSectorStart;
-			if (NavigationSystem->ProjectPointToNavigation(
-				SectorCenter, ProjectedSectorStart, FVector(1000.0f, 1000.0f, 1000.0f)))
+			for (const FIntPoint& Sector : OccupiedRouteSectors)
 			{
-				PathStart = ProjectedSectorStart.Location;
-			}
+				const FVector SectorCenter(
+					(Sector.X + 0.5f) * RouteSectorSize,
+					(Sector.Y + 0.5f) * RouteSectorSize,
+					PlayerTarget.Z);
 
-			UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(
-				World, PathStart, PlayerTarget);
+				FNavLocation ProjectedSectorStart;
+				if (!NavigationSystem->ProjectPointToNavigation(
+					SectorCenter, ProjectedSectorStart, FVector(1500.0f, 1500.0f, 1000.0f)))
+				{
+					continue;
+				}
 
-			FVector Waypoint = PlayerTarget;
-			if (Path && Path->IsValid() && Path->PathPoints.Num() > 1)
-			{
-				// First path point is the sector start; the next point is the
-				// first corner/waypoint that guides this sector around obstacles.
-				Waypoint = Path->PathPoints[1];
+				UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(
+					World, ProjectedSectorStart.Location, PlayerTarget);
+
+				if (Path && Path->IsValid() && Path->PathPoints.Num() >= 2)
+				{
+					CachedSectorPaths.Add(Sector, Path->PathPoints);
+				}
 			}
-			CachedSectorWaypoints.Add(Sector, Waypoint);
 		}
 
 		CachedPathGoal = PlayerTarget;
@@ -163,17 +166,42 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			FTransform& Transform = TransformFragments[Index].GetMutableTransform();
 			const FVector CurrentLocation = Transform.GetLocation();
 
-			FVector RouteTarget = CurrentLocation;
-			if (const FVector* CachedWaypoint = CachedSectorWaypoints.Find(ToRouteSector(CurrentLocation)))
+			const TArray<FVector>* CachedPath = CachedSectorPaths.Find(ToRouteSector(CurrentLocation));
+			if (!CachedPath || CachedPath->Num() < 2)
 			{
-				RouteTarget = *CachedWaypoint;
+				// Never steer directly through an obstacle when no valid NavMesh route exists.
+				continue;
 			}
 
-			FVector RouteDirection = (RouteTarget - CurrentLocation).GetSafeNormal2D();
-			if (RouteDirection.IsNearlyZero())
+			// Find the closest route segment and aim for its next path point.
+			// This lets each enemy advance through every corner in the shared path.
+			int32 ClosestSegmentIndex = INDEX_NONE;
+			float ClosestSegmentDistanceSquared = TNumericLimits<float>::Max();
+			for (int32 PathIndex = 0; PathIndex < CachedPath->Num() - 1; ++PathIndex)
 			{
-				RouteDirection = (CachedPathGoal - CurrentLocation).GetSafeNormal2D();
+				const FVector ClosestPoint = FMath::ClosestPointOnSegment(
+					CurrentLocation, (*CachedPath)[PathIndex], (*CachedPath)[PathIndex + 1]);
+				const float DistanceSquared = FVector::DistSquared2D(CurrentLocation, ClosestPoint);
+				if (DistanceSquared < ClosestSegmentDistanceSquared)
+				{
+					ClosestSegmentDistanceSquared = DistanceSquared;
+					ClosestSegmentIndex = PathIndex;
+				}
 			}
+
+			if (ClosestSegmentIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			int32 TargetPointIndex = ClosestSegmentIndex + 1;
+			if (TargetPointIndex < CachedPath->Num() - 1
+				&& FVector::DistSquared2D(CurrentLocation, (*CachedPath)[TargetPointIndex]) < FMath::Square(250.0f))
+			{
+				++TargetPointIndex;
+			}
+			const FVector RouteTarget = (*CachedPath)[TargetPointIndex];
+			const FVector RouteDirection = (RouteTarget - CurrentLocation).GetSafeNormal2D();
 
 			FVector2D Separation = FVector2D::ZeroVector;
 			FVector2D NeighborCenter = FVector2D::ZeroVector;
