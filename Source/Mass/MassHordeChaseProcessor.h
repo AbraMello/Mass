@@ -28,7 +28,6 @@ private:
 	{
 		FVector Start = FVector::ZeroVector;
 		TArray<FVector> Points;
-		TMap<FIntVector, FVector> FlowDirections;
 	};
 
 	FMassEntityQuery EntityQuery;
