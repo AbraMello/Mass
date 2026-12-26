@@ -350,31 +350,37 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 					TargetIndex = CandidateIndex;
 				}
 			}
-			if (BestTargetDistance <= FMath::Square(AttackRange))
-			{
-				Behaviors[Index].State = EMassHordeBehaviorState::Attack;
-				Velocities[Index].Velocity = FVector2D::ZeroVector;
-				continue;
-			}
-			Behaviors[Index].State = EMassHordeBehaviorState::Chase;
+			// Keep agents in attack/hold mode until they have moved well clear
+			// of the target. This hysteresis prevents rapid Chase/Attack toggling
+			// while crowd separation gently opens space around the player.
+			const bool bWasAttacking = Behaviors[Index].State == EMassHordeBehaviorState::Attack;
+			const float AttackExitRange = AttackRange + 60.0f;
+			const bool bAttacking = BestTargetDistance <= FMath::Square(bWasAttacking ? AttackExitRange : AttackRange);
+			Behaviors[Index].State = bAttacking
+				? EMassHordeBehaviorState::Attack
+				: EMassHordeBehaviorState::Chase;
 
-			const FIntVector RegionKey = MakeRouteRegionKey(Current, RouteRegionSize, RouteHeightLayerSize, TargetIndex);
-			const FSharedNavRoute* Route = SharedRoutes.Find(RegionKey);
-			if (!Route || Route->Points.Num() < 2)
+			FVector MoveDirection = FVector::ZeroVector;
+			if (!bAttacking)
 			{
-				Velocities[Index].Velocity = FVector2D::ZeroVector;
-				continue;
-			}
+				const FIntVector RegionKey = MakeRouteRegionKey(Current, RouteRegionSize, RouteHeightLayerSize, TargetIndex);
+				const FSharedNavRoute* Route = SharedRoutes.Find(RegionKey);
+				if (!Route || Route->Points.Num() < 2)
+				{
+					Velocities[Index].Velocity = FVector2D::ZeroVector;
+					continue;
+				}
 
-			// Steer each agent toward its own look-ahead point on the actual
-			// Recast corridor. A coarse shared cell direction can point across
-			// the ramp entrance or toward the wrong side of a narrow navmesh link.
-			const FVector RouteLookAheadPoint = FindRouteLookAhead(Route->Points, Current, RouteLookAhead);
-			FVector MoveDirection = (RouteLookAheadPoint - Current).GetSafeNormal();
-			if (MoveDirection.IsNearlyZero())
-			{
-				Velocities[Index].Velocity = FVector2D::ZeroVector;
-				continue;
+				// Steer each agent toward its own look-ahead point on the actual
+				// Recast corridor. A coarse shared cell direction can point across
+				// the ramp entrance or toward the wrong side of a narrow navmesh link.
+				const FVector RouteLookAheadPoint = FindRouteLookAhead(Route->Points, Current, RouteLookAhead);
+				MoveDirection = (RouteLookAheadPoint - Current).GetSafeNormal();
+				if (MoveDirection.IsNearlyZero())
+				{
+					Velocities[Index].Velocity = FVector2D::ZeroVector;
+					continue;
+				}
 			}
 
 			const FIntVector CenterCell = ToNeighborCell(Current);
@@ -406,7 +412,12 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			for (int32 NeighborIndex = 0; NeighborIndex < NeighborCount; ++NeighborIndex)
 				Neighbors.Add(CandidateNeighbors[NeighborIndex].Value);
 
-			const FVector2D PreferredVelocity(MoveDirection.X * MoveSpeed, MoveDirection.Y * MoveSpeed);
+			// In attack range, preferred velocity is zero but ORCA still runs.
+			// Overlapping agents therefore receive separation velocities instead
+			// of all stopping at the exact same point around the player.
+			const FVector2D PreferredVelocity = bAttacking
+				? FVector2D::ZeroVector
+				: FVector2D(MoveDirection.X * MoveSpeed, MoveDirection.Y * MoveSpeed);
 			FVector2D SafeVelocity = MassHordeRVO2::Solve(
 				FVector2D(Current.X, Current.Y), Velocities[Index].Velocity, PreferredVelocity,
 				Neighbors, RVO2AgentRadius, MoveSpeed, RVO2TimeHorizon, DeltaTime, OwnAgentId);
@@ -415,7 +426,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			// bottleneck. Preserve a small amount of route-directed progress so
 			// the group can feed through the ramp entrance instead of deadlocking.
 			const float MinimumProgressSpeed = MoveSpeed * 0.18f;
-			if (SafeVelocity.Size() < MinimumProgressSpeed)
+			if (!bAttacking && SafeVelocity.Size() < MinimumProgressSpeed)
 			{
 				const FVector2D RouteProgress = PreferredVelocity.GetSafeNormal() * MinimumProgressSpeed;
 				SafeVelocity = SafeVelocity * 0.5f + RouteProgress * 0.5f;
@@ -423,7 +434,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			const float SpeedScale = PreferredVelocity.SizeSquared() > KINDA_SMALL_NUMBER
 				? SafeVelocity.Size() / PreferredVelocity.Size() : 0.0f;
 			const FVector SafeVelocity3D(
-				SafeVelocity.X, SafeVelocity.Y, MoveDirection.Z * MoveSpeed * SpeedScale);
+				SafeVelocity.X, SafeVelocity.Y, bAttacking ? 0.0f : MoveDirection.Z * MoveSpeed * SpeedScale);
 			const FVector Desired = Current + SafeVelocity3D * DeltaTime;
 			FNavLocation Ground;
 			if (!NavigationSystem->ProjectPointToNavigation(Desired, Ground, ProjectionExtent))
