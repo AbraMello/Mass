@@ -57,10 +57,10 @@ private:
 	float RouteLookAhead = 350.0f;
 
 	UPROPERTY()
-	float RouteRegionSize = 900.0f;
+	float RouteRegionSize = 450.0f;
 
 	UPROPERTY()
-	float RouteHeightLayerSize = 250.0f;
+	float RouteHeightLayerSize = 180.0f;
 
 	TMap<FIntVector, FSharedNavRoute> SharedRoutes;
 	TArray<TPair<FIntVector, FVector>> PendingRouteBuilds;
