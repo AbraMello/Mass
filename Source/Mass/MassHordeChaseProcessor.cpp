@@ -258,16 +258,20 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				{
 					for (int32 DZ = -1; DZ <= 1; ++DZ)
 					{
-					const TArray<FVector>* Neighbors = SpatialGrid.Find(
-						FIntVector(CenterCell.X + DX, CenterCell.Y + DY, CenterCell.Z + DZ));
-					if (!Neighbors)
-					{
-						continue;
-					}
+						const TArray<FVector>* Neighbors = SpatialGrid.Find(
+							FIntVector(CenterCell.X + DX, CenterCell.Y + DY, CenterCell.Z + DZ));
+						if (!Neighbors)
+						{
+							continue;
+						}
 
-					for (const FVector& Other : *Neighbors)
-					{
-						const FVector2D Offset(Other.X - Current.X, Other.Y - Current.Y);
+						for (const FVector& Other : *Neighbors)
+						{
+							if (FMath::Abs(Other.Z - Current.Z) > 160.0f)
+							{
+								continue;
+							}
+							const FVector2D Offset(Other.X - Current.X, Other.Y - Current.Y);
 						const float DistanceSquared = Offset.SizeSquared();
 						if (DistanceSquared <= KINDA_SMALL_NUMBER || DistanceSquared >= SeparationRadiusSquared)
 						{
