@@ -159,7 +159,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		{
 			const FVector Position = Transforms[Index].GetTransform().GetLocation();
 			EntityLocations.Add(Position);
-			SpatialGrid.FindOrAdd(ToNeighborCell(Position)).Add({ FVector2D(Position.X, Position.Y), ChunkContext.GetFragmentView<FMassHordeVelocityFragment>()[Index].Velocity, Position.Z });
+			SpatialGrid.FindOrAdd(ToNeighborCell(Position)).Add({ FVector2D(Position.X, Position.Y), ChunkContext.GetFragmentView<FMassHordeVelocityFragment>()[Index].Velocity, static_cast<float>(Position.Z) });
 
 			int32 TargetIndex = 0;
 			float BestTargetDistance = TNumericLimits<float>::Max();
