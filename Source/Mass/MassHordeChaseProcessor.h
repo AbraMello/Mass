@@ -4,19 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "MassProcessor.h"
-
-#include "Containers/Map.h"
 #include "MassHordeChaseProcessor.generated.h"
 
-struct FMassHordePathProgress
-{
-	FIntPoint Sector = FIntPoint(INDEX_NONE, INDEX_NONE);
-	int32 SegmentIndex = INDEX_NONE;
-};
-
 /**
- * Mass horde movement using Unreal Navigation System paths shared by nearby
- * entities, with persistent per-entity progress along the route.
+ * Crowd movement driven by a shared grid flow field.
+ * The field is rebuilt from the current NavMesh around the horde and player,
+ * then every Mass entity samples the same precomputed direction field.
  */
 UCLASS()
 class MASS_API UMassHordeChaseProcessor : public UMassProcessor
@@ -36,12 +29,25 @@ private:
 	UPROPERTY()
 	float MoveSpeed = 350.0f;
 
-	// One Unreal NavMesh path per occupied horde sector.
-	TMap<FIntPoint, TArray<FVector>> CachedSectorPaths;
+	UPROPERTY()
+	float CellSize = 250.0f;
 
-	// Current path segment for each Mass entity (index + serial number).
-	TMap<uint64, FMassHordePathProgress> EntityPathProgress;
+	UPROPERTY()
+	float SeparationRadius = 170.0f;
 
-	double LastPathRefreshTime = -1.0;
-	FVector CachedPathGoal = FVector::ZeroVector;
+	UPROPERTY()
+	float SeparationStrength = 0.22f;
+
+	UPROPERTY()
+	float TurnRate = 8.0f;
+
+	FVector GridOrigin = FVector::ZeroVector;
+	int32 GridWidth = 0;
+	int32 GridHeight = 0;
+	TArray<uint8> WalkableCells;
+	TArray<float> IntegrationField;
+	TArray<FVector> FlowDirections;
+
+	double LastFlowFieldBuildTime = -1.0;
+	FVector CachedFlowGoal = FVector::ZeroVector;
 };
