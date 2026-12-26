@@ -64,9 +64,24 @@ namespace
 		{
 			const FVector End = Points[Index + 1];
 			const float SegmentLength = FVector::Distance(Cursor, End);
-			if (SegmentLength >= Remaining && SegmentLength > KINDA_SMALL_NUMBER)
+			if (SegmentLength > KINDA_SMALL_NUMBER)
 			{
-				return FMath::Lerp(Cursor, End, Remaining / SegmentLength);
+				// Never let the look-ahead cut across a sharp Recast corner.
+				// Cutting the inside of a ramp turn can put the desired position
+				// outside the walkable polygon, where projection repeatedly fails.
+				if (Index + 2 < Points.Num() && Remaining > SegmentLength)
+				{
+					const FVector Incoming = (End - Cursor).GetSafeNormal();
+					const FVector Outgoing = (Points[Index + 2] - End).GetSafeNormal();
+					if (FVector::DotProduct(Incoming, Outgoing) < 0.90f)
+					{
+						return End;
+					}
+				}
+				if (SegmentLength >= Remaining)
+				{
+					return FMath::Lerp(Cursor, End, Remaining / SegmentLength);
+				}
 			}
 			Remaining -= SegmentLength;
 			Cursor = End;
