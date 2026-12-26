@@ -138,9 +138,9 @@ namespace MassHordeRVO2
 				{
 					const float Leg = FMath::Sqrt(FMath::Max(0.0f, DistanceSq - CombinedRadiusSq));
 					if (Det(RelativePosition, W) > 0.0f)
-						Line.Direction = (RelativePosition * Leg - Perp(RelativePosition) * CombinedRadius) / DistanceSq;
+						Line.Direction = (RelativePosition * Leg + Perp(RelativePosition) * CombinedRadius) / DistanceSq;
 					else
-						Line.Direction = -(RelativePosition * Leg + Perp(RelativePosition) * CombinedRadius) / DistanceSq;
+						Line.Direction = -(RelativePosition * Leg - Perp(RelativePosition) * CombinedRadius) / DistanceSq;
 					U = FVector2D::DotProduct(RelativeVelocity, Line.Direction) * Line.Direction - RelativeVelocity;
 				}
 			}
