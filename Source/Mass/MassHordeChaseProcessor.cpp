@@ -30,6 +30,16 @@ namespace
 		return FMath::FloorToInt(static_cast<float>(Key.Z) / RouteTargetKeyStride);
 	}
 
+	static FVector2D MakePairSeparationDirection(const uint32 OwnAgentId, const uint32 OtherAgentId)
+	{
+		const uint32 LowId = FMath::Min(OwnAgentId, OtherAgentId);
+		const uint32 HighId = FMath::Max(OwnAgentId, OtherAgentId);
+		const uint32 PairHash = (LowId * 73856093u) ^ (HighId * 19349663u);
+		const float Angle = static_cast<float>(PairHash % 62832u) * 0.0001f;
+		FVector2D Direction(FMath::Cos(Angle), FMath::Sin(Angle));
+		return OwnAgentId > OtherAgentId ? -Direction : Direction;
+	}
+
 	static FVector FindRouteLookAhead(const TArray<FVector>& Points, const FVector& Current, const float LookAhead)
 	{
 		if (Points.Num() < 2)
@@ -454,6 +464,50 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			{
 				Velocities[Index].Velocity = FVector2D::ZeroVector;
 				continue;
+			}
+
+			// ORCA constrains velocity before navigation projection, but Recast can
+			// snap the result sideways or back onto a crowded polygon. Apply a
+			// second, position-based separation correction to the projected point.
+			// Both members of a pair use opposite deterministic directions, so
+			// exact overlaps do not remain locked together.
+			const float MinimumCenterDistance = RVO2AgentRadius * 2.0f;
+			FVector2D SeparationCorrection = FVector2D::ZeroVector;
+			for (const MassHordeRVO2::FAgent& Other : Neighbors)
+			{
+				FVector2D Away = FVector2D(Ground.Location.X, Ground.Location.Y) - Other.Position;
+				float Distance = Away.Size();
+				if (Distance >= MinimumCenterDistance)
+				{
+					continue;
+				}
+				if (Distance <= KINDA_SMALL_NUMBER)
+				{
+					Away = MakePairSeparationDirection(OwnAgentId, Other.Id);
+					Distance = 0.0f;
+				}
+				else
+				{
+					Away /= Distance;
+				}
+				// Split penetration correction between the two reciprocal agents.
+				SeparationCorrection += Away * ((MinimumCenterDistance - Distance) * 0.5f);
+			}
+
+			if (!SeparationCorrection.IsNearlyZero())
+			{
+				// Keep the correction bounded to avoid teleporting an entity out
+				// of the navigation corridor in a single frame.
+				SeparationCorrection = SeparationCorrection.GetClampedToMaxSize(MoveSpeed * DeltaTime * 0.75f);
+				const FVector CorrectedDesired = Ground.Location
+					+ FVector(SeparationCorrection.X, SeparationCorrection.Y, 0.0f);
+				FNavLocation CorrectedGround;
+				if (NavigationSystem->ProjectPointToNavigation(CorrectedDesired, CorrectedGround, ProjectionExtent)
+					&& FVector::DistSquared2D(CorrectedDesired, CorrectedGround.Location) <= FMath::Square(180.0f)
+					&& FMath::Abs(CorrectedDesired.Z - CorrectedGround.Location.Z) <= 250.0f)
+				{
+					Ground = CorrectedGround;
+				}
 			}
 
 			const FVector ActualMove = Ground.Location - Current;
