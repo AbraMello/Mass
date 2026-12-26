@@ -4,7 +4,24 @@
 
 #include "CoreMinimal.h"
 #include "MassMovableVisualizationTrait.h"
+#include "MassEntityTypes.h"
 #include "MassHordeEnemyTrait.generated.h"
+
+UENUM()
+enum class EMassHordeBehaviorState : uint8
+{
+	Chase,
+	Attack
+};
+
+USTRUCT()
+struct FMassHordeBehaviorFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EMassHordeBehaviorState State = EMassHordeBehaviorState::Chase;
+};
 
 /** Epic movable visualization plus the horde's Mass-to-Actor transform bridge. */
 UCLASS(meta = (DisplayName = "Horde Enemy (Complete Visualization)"))
