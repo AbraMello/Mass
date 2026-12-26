@@ -13,6 +13,7 @@ namespace MassHordeRVO2
 		FVector2D Position = FVector2D::ZeroVector;
 		FVector2D Velocity = FVector2D::ZeroVector;
 		float Height = 0.0f;
+		uint32 Id = 0;
 	};
 	struct FLine
 	{
@@ -106,7 +107,7 @@ namespace MassHordeRVO2
 
 	inline FVector2D Solve(const FVector2D& Position, const FVector2D& Velocity,
 		const FVector2D& Preferred, const TArray<FAgent>& Neighbors,
-		float Radius, float MaxSpeed, float TimeHorizon, float TimeStep)
+		float Radius, float MaxSpeed, float TimeHorizon, float TimeStep, uint32 OwnAgentId)
 	{
 		TArray<FLine> Lines;
 		Lines.Reserve(Neighbors.Num());
@@ -116,10 +117,27 @@ namespace MassHordeRVO2
 		const float CombinedRadiusSq = CombinedRadius * CombinedRadius;
 		for (const FAgent& Other : Neighbors)
 		{
-			const FVector2D RelativePosition = Other.Position - Position;
+			FVector2D RelativePosition = Other.Position - Position;
 			const FVector2D RelativeVelocity = Velocity - Other.Velocity;
-			const float DistanceSq = RelativePosition.SizeSquared();
-			if (DistanceSq <= KINDA_SMALL_NUMBER) continue;
+			float DistanceSq = RelativePosition.SizeSquared();
+
+			// Coincident agents must still repel one another. Skipping a zero
+			// separation vector leaves perfectly overlapping agents with no ORCA
+			// constraint, so derive a stable, opposite direction from their IDs.
+			if (DistanceSq <= KINDA_SMALL_NUMBER)
+			{
+				const uint32 LowId = FMath::Min(OwnAgentId, Other.Id);
+				const uint32 HighId = FMath::Max(OwnAgentId, Other.Id);
+				const uint32 PairHash = (LowId * 73856093u) ^ (HighId * 19349663u);
+				const float Angle = static_cast<float>(PairHash % 62832u) * 0.0001f;
+				FVector2D SeparationDirection(FMath::Cos(Angle), FMath::Sin(Angle));
+				if (OwnAgentId > Other.Id)
+				{
+					SeparationDirection *= -1.0f;
+				}
+				RelativePosition = SeparationDirection; // 1 cm virtual separation
+				DistanceSq = RelativePosition.SizeSquared();
+			}
 			FLine Line;
 			FVector2D U;
 			if (DistanceSq > CombinedRadiusSq)
