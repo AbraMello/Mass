@@ -445,12 +445,16 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			{
 				const FVector2D RouteDirection = PreferredVelocity.GetSafeNormal();
 				const float ForwardSpeed = FVector2D::DotProduct(SafeVelocity, RouteDirection);
-				const float MinimumForwardSpeed = MoveSpeed * 0.40f;
-				if (ForwardSpeed < MinimumForwardSpeed)
-				{
-					SafeVelocity += RouteDirection * (MinimumForwardSpeed - ForwardSpeed);
-				}
-				SafeVelocity = SafeVelocity.GetClampedToMaxSize(MoveSpeed);
+				const float MinimumForwardSpeed = MoveSpeed * 0.70f;
+				const float ForwardComponent = FMath::Max(ForwardSpeed, MinimumForwardSpeed);
+				FVector2D LateralComponent = SafeVelocity - RouteDirection * ForwardSpeed;
+
+				// Keep enough lateral room for avoidance, but reserve most of the
+				// speed budget for actually closing the distance to the player.
+				const float LateralSpeedBudget = FMath::Sqrt(FMath::Max(
+					0.0f, FMath::Square(MoveSpeed) - FMath::Square(ForwardComponent)));
+				LateralComponent = LateralComponent.GetClampedToMaxSize(LateralSpeedBudget);
+				SafeVelocity = RouteDirection * ForwardComponent + LateralComponent;
 			}
 			const float SpeedScale = PreferredVelocity.SizeSquared() > KINDA_SMALL_NUMBER
 				? SafeVelocity.Size() / PreferredVelocity.Size() : 0.0f;
