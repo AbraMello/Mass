@@ -21,4 +21,5 @@ void UMassHordeEnemyTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildC
 	// TransformFragment and AgentRadiusFragment are intentionally supplied by
 	// MassDebugVisualizationTrait (or a navigation/capsule trait), not duplicated here.
 	BuildContext.AddFragment<FMassActorFragment>();
+	BuildContext.AddFragment<FMassHordeBehaviorFragment>();
 }
