@@ -7,9 +7,9 @@
 #include "MassHordeChaseProcessor.generated.h"
 
 /**
- * Crowd movement driven by a shared grid flow field.
- * The field is rebuilt from the current NavMesh around the horde and player,
- * then every Mass entity samples the same precomputed direction field.
+ * Shared, multi-level NavMesh route following for large Mass crowds.
+ * Routes are generated per spatial/height region, so lower floors, ramps and
+ * elevated platforms can use distinct paths to the same player goal.
  */
 UCLASS()
 class MASS_API UMassHordeChaseProcessor : public UMassProcessor
@@ -24,30 +24,36 @@ protected:
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
+	struct FSharedNavRoute
+	{
+		FVector Start = FVector::ZeroVector;
+		TArray<FVector> Points;
+	};
+
 	FMassEntityQuery EntityQuery;
 
 	UPROPERTY()
 	float MoveSpeed = 350.0f;
 
 	UPROPERTY()
-	float CellSize = 250.0f;
-
-	UPROPERTY()
 	float SeparationRadius = 170.0f;
 
 	UPROPERTY()
-	float SeparationStrength = 0.22f;
+	float SeparationStrength = 0.12f;
 
 	UPROPERTY()
 	float TurnRate = 8.0f;
 
-	FVector GridOrigin = FVector::ZeroVector;
-	int32 GridWidth = 0;
-	int32 GridHeight = 0;
-	TArray<uint8> WalkableCells;
-	TArray<float> IntegrationField;
-	TArray<FVector> FlowDirections;
+	UPROPERTY()
+	float RouteLookAhead = 350.0f;
 
-	double LastFlowFieldBuildTime = -1.0;
-	FVector CachedFlowGoal = FVector::ZeroVector;
+	UPROPERTY()
+	float RouteRegionSize = 900.0f;
+
+	UPROPERTY()
+	float RouteHeightLayerSize = 250.0f;
+
+	TMap<FIntVector, FSharedNavRoute> SharedRoutes;
+	double LastRouteBuildTime = -1.0;
+	FVector CachedRouteGoal = FVector::ZeroVector;
 };
