@@ -28,6 +28,7 @@ private:
 	{
 		FVector Start = FVector::ZeroVector;
 		TArray<FVector> Points;
+		TMap<FIntVector, FVector> FlowDirections;
 	};
 
 	FMassEntityQuery EntityQuery;
@@ -55,7 +56,9 @@ private:
 
 	TMap<FIntVector, FSharedNavRoute> SharedRoutes;
 	TArray<TPair<FIntVector, FVector>> PendingRouteBuilds;
+	int32 PendingRouteBuildIndex = 0;
 	TSet<FIntVector> QueuedRouteKeys;
+	TMap<FIntVector, double> RouteRetryAfter;
 	double LastRouteBuildTime = -1.0;
 	FVector CachedRouteGoal = FVector::ZeroVector;
 };
