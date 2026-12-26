@@ -12,6 +12,7 @@ namespace MassHordeRVO2
 	{
 		FVector2D Position = FVector2D::ZeroVector;
 		FVector2D Velocity = FVector2D::ZeroVector;
+		float Height = 0.0f;
 	};
 	struct FLine
 	{
