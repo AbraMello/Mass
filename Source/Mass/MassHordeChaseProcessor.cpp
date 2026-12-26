@@ -13,12 +13,19 @@
 
 namespace
 {
-	static FIntVector MakeRouteRegionKey(const FVector& Location, const float RegionSize, const float HeightLayerSize)
+	static constexpr int32 RouteTargetKeyStride = 16;
+	static FIntVector MakeRouteRegionKey(const FVector& Location, const float RegionSize, const float HeightLayerSize, const int32 TargetIndex)
 	{
-		return FIntVector(
-			FMath::FloorToInt(Location.X / RegionSize),
-			FMath::FloorToInt(Location.Y / RegionSize),
-			FMath::FloorToInt(Location.Z / HeightLayerSize));
+		const int32 HeightLayer = FMath::FloorToInt(Location.Z / HeightLayerSize);
+		return FIntVector(FMath::FloorToInt(Location.X / RegionSize), FMath::FloorToInt(Location.Y / RegionSize), HeightLayer * RouteTargetKeyStride + TargetIndex);
+	}
+	static int32 GetRouteTargetIndex(const FIntVector& Key)
+	{
+		return ((Key.Z % RouteTargetKeyStride) + RouteTargetKeyStride) % RouteTargetKeyStride;
+	}
+	static int32 GetRouteHeightLayer(const FIntVector& Key)
+	{
+		return FMath::FloorToInt(static_cast<float>(Key.Z) / RouteTargetKeyStride);
 	}
 
 	static FVector FindRouteLookAhead(const TArray<FVector>& Points, const FVector& Current, const float LookAhead)
@@ -100,24 +107,22 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		return;
 	}
 
-	APawn* TargetPawn = nullptr;
-	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	TArray<FVector> TargetLocations;
+	TargetLocations.Reserve(16);
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It && TargetLocations.Num() < 16; ++It)
 	{
 		const APlayerController* PC = It->Get();
-		if (PC && IsValid(PC->GetPawn()))
+		if (!PC || !IsValid(PC->GetPawn()))
 		{
-			TargetPawn = PC->GetPawn();
-			break;
+			continue;
+		}
+		FNavLocation ProjectedGoal;
+		if (NavigationSystem->ProjectPointToNavigation(PC->GetPawn()->GetActorLocation(), ProjectedGoal, FVector(500.0f, 500.0f, 1500.0f)))
+		{
+			TargetLocations.Add(ProjectedGoal.Location);
 		}
 	}
-	if (!TargetPawn)
-	{
-		return;
-	}
-
-	FNavLocation ProjectedGoal;
-	if (!NavigationSystem->ProjectPointToNavigation(
-		TargetPawn->GetActorLocation(), ProjectedGoal, FVector(500.0f, 500.0f, 1500.0f)))
+	if (TargetLocations.IsEmpty())
 	{
 		return;
 	}
@@ -125,6 +130,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	TArray<FVector> EntityLocations;
 	TMap<FIntVector, TArray<FVector>> SpatialGrid;
 	TMap<FIntVector, FVector> RegionRepresentatives;
+	TMap<FIntVector, FVector> RegionGoals;
 	EntityLocations.Reserve(1024);
 	SpatialGrid.Reserve(256);
 	RegionRepresentatives.Reserve(64);
@@ -139,8 +145,8 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			FMath::FloorToInt(P.Z / HeightCellSize));
 	};
 
-	EntityQuery.ForEachEntityChunk(Context, [&EntityLocations, &SpatialGrid, &RegionRepresentatives,
-		&ToNeighborCell, this](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [&EntityLocations, &SpatialGrid, &RegionRepresentatives, &RegionGoals,
+		&ToNeighborCell, &TargetLocations, this](FMassExecutionContext ChunkContext)
 	{
 		const TConstArrayView<FTransformFragment> Transforms =
 			ChunkContext.GetFragmentView<FTransformFragment>();
@@ -151,8 +157,20 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			EntityLocations.Add(Position);
 			SpatialGrid.FindOrAdd(ToNeighborCell(Position)).Add(Position);
 
-			const FIntVector RegionKey = MakeRouteRegionKey(Position, RouteRegionSize, RouteHeightLayerSize);
+			int32 TargetIndex = 0;
+			float BestTargetDistance = TNumericLimits<float>::Max();
+			for (int32 CandidateIndex = 0; CandidateIndex < TargetLocations.Num(); ++CandidateIndex)
+			{
+				const float DistanceSquared = FVector::DistSquared(Position, TargetLocations[CandidateIndex]);
+				if (DistanceSquared < BestTargetDistance)
+				{
+					BestTargetDistance = DistanceSquared;
+					TargetIndex = CandidateIndex;
+				}
+			}
+			const FIntVector RegionKey = MakeRouteRegionKey(Position, RouteRegionSize, RouteHeightLayerSize, TargetIndex);
 			RegionRepresentatives.FindOrAdd(RegionKey, Position);
+			RegionGoals.FindOrAdd(RegionKey, TargetLocations[TargetIndex]);
 		}
 	});
 
@@ -162,7 +180,18 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	}
 
 	const double Now = World->GetTimeSeconds();
-	const bool bGoalMoved = FVector::DistSquared(ProjectedGoal.Location, CachedRouteGoal) > FMath::Square(200.0f);
+	bool bGoalMoved = CachedRouteGoals.Num() != TargetLocations.Num();
+	if (!bGoalMoved)
+	{
+		for (int32 TargetIndex = 0; TargetIndex < TargetLocations.Num(); ++TargetIndex)
+		{
+			if (FVector::DistSquared(TargetLocations[TargetIndex], CachedRouteGoals[TargetIndex]) > FMath::Square(200.0f))
+			{
+				bGoalMoved = true;
+				break;
+			}
+		}
+	}
 	const bool bFirstBuild = LastRouteBuildTime < 0.0;
 	if (bFirstBuild || bGoalMoved)
 	{
@@ -171,7 +200,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		PendingRouteBuildIndex = 0;
 		QueuedRouteKeys.Reset();
 		RouteRetryAfter.Reset();
-		CachedRouteGoal = ProjectedGoal.Location;
+		CachedRouteGoals = TargetLocations;
 		LastRouteBuildTime = Now;
 	}
 
@@ -207,8 +236,16 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			continue;
 		}
 
+		const int32 TargetIndex = GetRouteTargetIndex(Region.Key);
+		const FVector* RouteGoal = RegionGoals.Find(Region.Key);
+		if (!RouteGoal || !TargetLocations.IsValidIndex(TargetIndex))
+		{
+			QueuedRouteKeys.Remove(Region.Key);
+			RouteRetryAfter.Add(Region.Key, Now + 1.0);
+			continue;
+		}
 		UNavigationPath* NavPath = UNavigationSystemV1::FindPathToLocationSynchronously(
-			World, ProjectedStart.Location, ProjectedGoal.Location, nullptr);
+			World, ProjectedStart.Location, *RouteGoal, nullptr);
 		if (!NavPath || NavPath->PathPoints.Num() < 2)
 		{
 			QueuedRouteKeys.Remove(Region.Key);
@@ -227,7 +264,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		const FVector RegionMin(
 			Region.Key.X * RouteRegionSize,
 			Region.Key.Y * RouteRegionSize,
-			Region.Key.Z * RouteHeightLayerSize);
+			GetRouteHeightLayer(Region.Key) * RouteHeightLayerSize);
 		const int32 MinCellX = FMath::FloorToInt(RegionMin.X / FlowCellSize);
 		const int32 MaxCellX = FMath::FloorToInt((RegionMin.X + RouteRegionSize) / FlowCellSize);
 		const int32 MinCellY = FMath::FloorToInt(RegionMin.Y / FlowCellSize);
@@ -266,14 +303,14 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	{
 		UE_LOG(LogTemp, Display,
 			TEXT("Mass Horde Shared Navigation: CachedRoutes=%d PendingRoutes=%d BuiltThisFrame=%d Goal=%s"),
-			SharedRoutes.Num(), PendingRouteBuilds.Num(), RoutesBuiltThisFrame, *CachedRouteGoal.ToString());
+			SharedRoutes.Num(), PendingRouteBuilds.Num(), RoutesBuiltThisFrame, TargetLocations.IsEmpty() ? TEXT("None") : *TargetLocations[0].ToString());
 	}
 
 	const float SeparationRadiusSquared = FMath::Square(SeparationRadius);
 	const FVector ProjectionExtent(120.0f, 120.0f, 700.0f);
 
 	EntityQuery.ForEachEntityChunk(Context,
-		[&SpatialGrid, &ToNeighborCell, this, DeltaTime, NavigationSystem,
+		[&SpatialGrid, &ToNeighborCell, &TargetLocations, this, DeltaTime, NavigationSystem,
 		 SeparationRadiusSquared, ProjectionExtent](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FTransformFragment> Transforms =
@@ -284,7 +321,18 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			FTransform& Transform = Transforms[Index].GetMutableTransform();
 			const FVector Current = Transform.GetLocation();
 
-			const FIntVector RegionKey = MakeRouteRegionKey(Current, RouteRegionSize, RouteHeightLayerSize);
+			int32 TargetIndex = 0;
+			float BestTargetDistance = TNumericLimits<float>::Max();
+			for (int32 CandidateIndex = 0; CandidateIndex < TargetLocations.Num(); ++CandidateIndex)
+			{
+				const float DistanceSquared = FVector::DistSquared(Current, TargetLocations[CandidateIndex]);
+				if (DistanceSquared < BestTargetDistance)
+				{
+					BestTargetDistance = DistanceSquared;
+					TargetIndex = CandidateIndex;
+				}
+			}
+			const FIntVector RegionKey = MakeRouteRegionKey(Current, RouteRegionSize, RouteHeightLayerSize, TargetIndex);
 			const FSharedNavRoute* Route = SharedRoutes.Find(RegionKey);
 			if (!Route || Route->Points.Num() < 2)
 			{
