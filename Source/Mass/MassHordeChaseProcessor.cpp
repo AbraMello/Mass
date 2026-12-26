@@ -178,9 +178,29 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		const FIntPoint GoalCoord(
 			FMath::Clamp(FMath::RoundToInt((ProjectedGoal.Location.X - GridOrigin.X) / CellSize), 0, GridWidth - 1),
 			FMath::Clamp(FMath::RoundToInt((ProjectedGoal.Location.Y - GridOrigin.Y) / CellSize), 0, GridHeight - 1));
-		const int32 GoalIndex = ToGridIndex(GoalCoord.X, GoalCoord.Y, GridWidth);
+		int32 GoalIndex = INDEX_NONE;
+		float BestGoalDistanceSquared = TNumericLimits<float>::Max();
+		for (int32 Y = 0; Y < GridHeight; ++Y)
+		{
+			for (int32 X = 0; X < GridWidth; ++X)
+			{
+				const int32 CandidateIndex = ToGridIndex(X, Y, GridWidth);
+				if (WalkableCells[CandidateIndex] == 0)
+				{
+					continue;
+				}
+				const float DX = (X - GoalCoord.X) * CellSize;
+				const float DY = (Y - GoalCoord.Y) * CellSize;
+				const float DistanceSquared = DX * DX + DY * DY;
+				if (DistanceSquared < BestGoalDistanceSquared)
+				{
+					BestGoalDistanceSquared = DistanceSquared;
+					GoalIndex = CandidateIndex;
+				}
+			}
+		}
 
-		if (WalkableCells.IsValidIndex(GoalIndex) && WalkableCells[GoalIndex] != 0)
+		if (GoalIndex != INDEX_NONE)
 		{
 			// Binary min-heap for Dijkstra. This avoids a quadratic scan of the
 			// integration field when the grid contains tens of thousands of cells.
