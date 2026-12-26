@@ -7,7 +7,7 @@
 #include "MassHordeChaseProcessor.generated.h"
 
 /**
- * Shared, multi-level NavMesh route following for large Mass crowds.
+ * Shared multi-level NavMesh route following with reciprocal velocity obstacle avoidance.
  * Routes are generated per spatial/height region, so lower floors, ramps and
  * elevated platforms can use distinct paths to the same player goal.
  */
@@ -37,13 +37,19 @@ private:
 	float MoveSpeed = 350.0f;
 
 	UPROPERTY()
-	float SeparationRadius = 170.0f;
+	float RVO2AgentRadius = 85.0f;
 
 	UPROPERTY()
 	float AttackRange = 180.0f;
 
 	UPROPERTY()
-	float SeparationStrength = 0.12f;
+	float RVO2NeighborDistance = 450.0f;
+
+	UPROPERTY()
+	float RVO2TimeHorizon = 2.0f;
+
+	UPROPERTY()
+	int32 RVO2MaxNeighbors = 10;
 
 	UPROPERTY()
 	float TurnRate = 8.0f;
