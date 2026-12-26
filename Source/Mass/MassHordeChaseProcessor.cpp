@@ -7,9 +7,22 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
-#include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "NavigationSystemTypes.h"
+
+namespace
+{
+	struct FFlowHeapNode
+	{
+		int32 Index = INDEX_NONE;
+		float Distance = 0.0f;
+	};
+
+	static int32 ToGridIndex(const int32 X, const int32 Y, const int32 Width)
+	{
+		return Y * Width + X;
+	}
+}
 
 UMassHordeChaseProcessor::UMassHordeChaseProcessor()
 	: EntityQuery(*this)
@@ -39,327 +52,393 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		return;
 	}
 
-	TArray<FVector> PlayerLocations;
-	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
-	{
-		const APlayerController* PlayerController = It->Get();
-		const APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
-		if (IsValid(Pawn))
-		{
-			PlayerLocations.Add(Pawn->GetActorLocation());
-		}
-	}
-
-	if (PlayerLocations.IsEmpty())
-	{
-		return;
-	}
-
 	const float DeltaTime = FMath::Min(Context.GetDeltaTimeSeconds(), 0.05f);
 	if (DeltaTime <= 0.0f)
 	{
 		return;
 	}
 
-	// A 12m sector keeps route requests shared without grouping huge areas
-	// that may contain enemies separated by walls.
-	constexpr float NeighborCellSize = 250.0f;
-	constexpr float RouteSectorSize = 1200.0f;
-	constexpr float SeparationRadius = 170.0f;
-	constexpr float SeparationStrength = 0.18f;
-	constexpr float TurnRate = 8.0f;
-	constexpr float WaypointReachDistance = 100.0f;
-	constexpr float RouteRefreshInterval = 1.0f;
-
-	const float SeparationRadiusSquared = FMath::Square(SeparationRadius);
-	const FVector SmallProjectionExtent(100.0f, 100.0f, 250.0f);
-
-	const auto ToNeighborCell = [NeighborCellSize](const FVector& Location) -> FIntPoint
+	APawn* TargetPawn = nullptr;
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 	{
-		return FIntPoint(
-			FMath::FloorToInt(Location.X / NeighborCellSize),
-			FMath::FloorToInt(Location.Y / NeighborCellSize));
-	};
-
-	const auto ToRouteSector = [RouteSectorSize](const FVector& Location) -> FIntPoint
+		const APlayerController* PC = It->Get();
+		if (PC && IsValid(PC->GetPawn()))
+		{
+			TargetPawn = PC->GetPawn();
+			break;
+		}
+	}
+	if (!TargetPawn)
 	{
-		return FIntPoint(
-			FMath::FloorToInt(Location.X / RouteSectorSize),
-			FMath::FloorToInt(Location.Y / RouteSectorSize));
-	};
+		return;
+	}
 
+	FNavLocation ProjectedGoal;
+	if (!NavigationSystem->ProjectPointToNavigation(
+		TargetPawn->GetActorLocation(), ProjectedGoal, FVector(500.0f, 500.0f, 1000.0f)))
+	{
+		return;
+	}
+
+	// Gather the current crowd once. The same positions also build the local
+	// neighbor hash used by the inexpensive separation steering.
+	TArray<FVector> EntityLocations;
 	TMap<FIntPoint, TArray<FVector>> SpatialGrid;
+	EntityLocations.Reserve(1024);
 	SpatialGrid.Reserve(256);
 
-	// Select a real entity position near each sector center as the route start.
-	// This avoids projecting an arbitrary sector center onto the wrong side
-	// of a wall or other navigation boundary.
-	TMap<FIntPoint, FVector> SectorRepresentatives;
-	TMap<FIntPoint, float> SectorRepresentativeDistances;
-
-	EntityQuery.ForEachEntityChunk(Context,
-		[&SpatialGrid, &SectorRepresentatives, &SectorRepresentativeDistances,
-		 &ToNeighborCell, &ToRouteSector, RouteSectorSize](FMassExecutionContext& ChunkContext)
+	constexpr float NeighborCellSize = 250.0f;
+	const auto ToNeighborCell = [](const FVector& P)
 	{
-		const TConstArrayView<FTransformFragment> TransformFragments =
+		return FIntPoint(
+			FMath::FloorToInt(P.X / NeighborCellSize),
+			FMath::FloorToInt(P.Y / NeighborCellSize));
+	};
+
+	EntityQuery.ForEachEntityChunk(Context, [&EntityLocations, &SpatialGrid, &ToNeighborCell]
+		(FMassExecutionContext& ChunkContext)
+	{
+		const TConstArrayView<FTransformFragment> Transforms =
 			ChunkContext.GetFragmentView<FTransformFragment>();
 
 		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
 		{
-			const FVector Location = TransformFragments[Index].GetTransform().GetLocation();
-			SpatialGrid.FindOrAdd(ToNeighborCell(Location)).Add(Location);
-
-			const FIntPoint Sector = ToRouteSector(Location);
-			const FVector SectorCenter(
-				(Sector.X + 0.5f) * RouteSectorSize,
-				(Sector.Y + 0.5f) * RouteSectorSize,
-				Location.Z);
-			const float DistanceSquared = FVector::DistSquared2D(Location, SectorCenter);
-
-			const float* ExistingDistance = SectorRepresentativeDistances.Find(Sector);
-			if (!ExistingDistance || DistanceSquared < *ExistingDistance)
-			{
-				SectorRepresentativeDistances.Add(Sector, DistanceSquared);
-				SectorRepresentatives.Add(Sector, Location);
-			}
+			const FVector P = Transforms[Index].GetTransform().GetLocation();
+			EntityLocations.Add(P);
+			SpatialGrid.FindOrAdd(ToNeighborCell(P)).Add(P);
 		}
 	});
 
-	const double CurrentTime = World->GetTimeSeconds();
-	FNavLocation ProjectedPlayerTarget;
-	const bool bHasProjectedPlayerTarget = NavigationSystem->ProjectPointToNavigation(
-		PlayerLocations[0], ProjectedPlayerTarget, FVector(500.0f, 500.0f, 1000.0f));
-
-	if (!bHasProjectedPlayerTarget)
+	if (EntityLocations.IsEmpty())
 	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("Mass Horde Navigation: Player is not on or near the NavMesh; no movement this frame."));
 		return;
 	}
 
-	const FVector PlayerTarget = ProjectedPlayerTarget.Location;
+	const double Now = World->GetTimeSeconds();
 	const bool bGoalMoved =
-		FVector::DistSquared2D(PlayerTarget, CachedPathGoal) > FMath::Square(500.0f);
-	const bool bRefreshRoutes = LastPathRefreshTime < 0.0
-		|| (CurrentTime - LastPathRefreshTime) >= RouteRefreshInterval
-		|| bGoalMoved;
+		FVector::DistSquared2D(ProjectedGoal.Location, CachedFlowGoal) > FMath::Square(200.0f);
+	const bool bRebuild = LastFlowFieldBuildTime < 0.0
+		|| (Now - LastFlowFieldBuildTime) >= 0.75
+		|| bGoalMoved
+		|| GridWidth <= 0
+		|| GridHeight <= 0;
 
-	if (bRefreshRoutes)
+	if (bRebuild)
 	{
-		CachedSectorPaths.Reset();
-		EntityPathProgress.Reset();
-
-		int32 SuccessfulPaths = 0;
-		int32 FailedPaths = 0;
-
-		for (const TPair<FIntPoint, FVector>& SectorEntry : SectorRepresentatives)
+		// Build a bounded grid around the complete crowd and target. A hard
+		// dimension cap prevents pathological memory/time growth in open worlds.
+		FVector Min = ProjectedGoal.Location;
+		FVector Max = ProjectedGoal.Location;
+		for (const FVector& P : EntityLocations)
 		{
-			FNavLocation ProjectedSectorStart;
-			if (!NavigationSystem->ProjectPointToNavigation(
-				SectorEntry.Value, ProjectedSectorStart, FVector(250.0f, 250.0f, 500.0f)))
-			{
-				++FailedPaths;
-				continue;
-			}
+			Min.X = FMath::Min(Min.X, P.X);
+			Min.Y = FMath::Min(Min.Y, P.Y);
+			Max.X = FMath::Max(Max.X, P.X);
+			Max.Y = FMath::Max(Max.Y, P.Y);
+		}
 
-			UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(
-				World, ProjectedSectorStart.Location, PlayerTarget);
+		const FVector Center((Min.X + Max.X) * 0.5f, (Min.Y + Max.Y) * 0.5f, ProjectedGoal.Location.Z);
+		constexpr int32 MaxGridDimension = 160;
+		const float HalfExtent = (MaxGridDimension * CellSize) * 0.5f;
+		Min.X = FMath::Max(Min.X - 1000.0f, Center.X - HalfExtent);
+		Min.Y = FMath::Max(Min.Y - 1000.0f, Center.Y - HalfExtent);
+		Max.X = FMath::Min(Max.X + 1000.0f, Center.X + HalfExtent);
+		Max.Y = FMath::Min(Max.Y + 1000.0f, Center.Y + HalfExtent);
 
-			// A partial path is not accepted as a successful route to the player.
-			if (Path && Path->IsValid() && !Path->IsPartial() && Path->PathPoints.Num() >= 2)
+		GridOrigin = FVector(Min.X, Min.Y, ProjectedGoal.Location.Z);
+		GridWidth = FMath::Clamp(FMath::CeilToInt((Max.X - Min.X) / CellSize) + 1, 8, MaxGridDimension);
+		GridHeight = FMath::Clamp(FMath::CeilToInt((Max.Y - Min.Y) / CellSize) + 1, 8, MaxGridDimension);
+
+		const int32 CellCount = GridWidth * GridHeight;
+		WalkableCells.Init(0, CellCount);
+		IntegrationField.Init(TNumericLimits<float>::Max(), CellCount);
+		FlowDirections.Init(FVector::ZeroVector, CellCount);
+
+		// A cell exists only where the Recast NavMesh can project a point.
+		// This makes cliffs, holes and most static obstacles impassable.
+		for (int32 Y = 0; Y < GridHeight; ++Y)
+		{
+			for (int32 X = 0; X < GridWidth; ++X)
 			{
-				CachedSectorPaths.Add(SectorEntry.Key, Path->PathPoints);
-				++SuccessfulPaths;
-			}
-			else
-			{
-				++FailedPaths;
+				const int32 CellIndex = ToGridIndex(X, Y, GridWidth);
+				const FVector Sample(
+					GridOrigin.X + X * CellSize,
+					GridOrigin.Y + Y * CellSize,
+					ProjectedGoal.Location.Z);
+
+				FNavLocation Ground;
+				if (NavigationSystem->ProjectPointToNavigation(
+					Sample, Ground, FVector(CellSize * 0.45f, CellSize * 0.45f, 500.0f)))
+				{
+					WalkableCells[CellIndex] = 1;
+				}
 			}
 		}
 
-		CachedPathGoal = PlayerTarget;
-		LastPathRefreshTime = CurrentTime;
+		const FIntPoint GoalCoord(
+			FMath::Clamp(FMath::RoundToInt((ProjectedGoal.Location.X - GridOrigin.X) / CellSize), 0, GridWidth - 1),
+			FMath::Clamp(FMath::RoundToInt((ProjectedGoal.Location.Y - GridOrigin.Y) / CellSize), 0, GridHeight - 1));
+		const int32 GoalIndex = ToGridIndex(GoalCoord.X, GoalCoord.Y, GridWidth);
 
-		UE_LOG(LogTemp, Display,
-			TEXT("Mass Horde Navigation: Sectors=%d ValidRoutes=%d FailedRoutes=%d Goal=%s"),
-			SectorRepresentatives.Num(), SuccessfulPaths, FailedPaths, *PlayerTarget.ToString());
-	}
-
-	EntityQuery.ForEachEntityChunk(Context,
-		[&SpatialGrid, &ToNeighborCell, &ToRouteSector,
-		 DeltaTime, NavigationSystem, SmallProjectionExtent, SeparationRadiusSquared,
-		 SeparationRadius, SeparationStrength, TurnRate, WaypointReachDistance, this]
-		(FMassExecutionContext& ChunkContext)
-	{
-		const TArrayView<FTransformFragment> TransformFragments =
-			ChunkContext.GetMutableFragmentView<FTransformFragment>();
-
-		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
+		if (WalkableCells.IsValidIndex(GoalIndex) && WalkableCells[GoalIndex] != 0)
 		{
-			const FMassEntityHandle Entity = ChunkContext.GetEntity(Index);
-			const uint64 EntityKey = Entity.AsNumber();
-
-			FTransform& Transform = TransformFragments[Index].GetMutableTransform();
-			const FVector CurrentLocation = Transform.GetLocation();
-
-			const FIntPoint CurrentSector = ToRouteSector(CurrentLocation);
-			const TArray<FVector>* CachedPath = CachedSectorPaths.Find(CurrentSector);
-			if (!CachedPath || CachedPath->Num() < 2)
+			// Binary min-heap for Dijkstra. This avoids a quadratic scan of the
+			// integration field when the grid contains tens of thousands of cells.
+			TArray<FFlowHeapNode> Heap;
+			Heap.Reserve(CellCount);
+			auto HeapPush = [&Heap](const FFlowHeapNode& Node)
 			{
-				continue;
-			}
-
-			FMassHordePathProgress& PathProgress = EntityPathProgress.FindOrAdd(EntityKey);
-			if (PathProgress.Sector != CurrentSector)
-			{
-				PathProgress.Sector = CurrentSector;
-				PathProgress.SegmentIndex = INDEX_NONE;
-			}
-
-			int32& SegmentIndex = PathProgress.SegmentIndex;
-			const int32 LastSegmentIndex = CachedPath->Num() - 2;
-
-			// On first use, locate the closest segment. Thereafter only inspect
-			// the current and next few segments, preventing jumps across corners
-			// when different parts of a route pass near one another.
-			if (SegmentIndex == INDEX_NONE || SegmentIndex < 0 || SegmentIndex > LastSegmentIndex)
-			{
-				float BestDistanceSquared = TNumericLimits<float>::Max();
-				SegmentIndex = 0;
-
-				for (int32 PathIndex = 0; PathIndex <= LastSegmentIndex; ++PathIndex)
+				int32 Child = Heap.Add(Node);
+				while (Child > 0)
 				{
-					const FVector ClosestPoint = FMath::ClosestPointOnSegment(
-						CurrentLocation, (*CachedPath)[PathIndex], (*CachedPath)[PathIndex + 1]);
-					const float DistanceSquared = FVector::DistSquared2D(CurrentLocation, ClosestPoint);
-
-					if (DistanceSquared < BestDistanceSquared)
+					const int32 Parent = (Child - 1) / 2;
+					if (Heap[Parent].Distance <= Heap[Child].Distance)
 					{
-						BestDistanceSquared = DistanceSquared;
-						SegmentIndex = PathIndex;
+						break;
+					}
+					Heap.Swap(Parent, Child);
+					Child = Parent;
+				}
+			};
+			auto HeapPop = [&Heap]()
+			{
+				const FFlowHeapNode Result = Heap[0];
+				const FFlowHeapNode Last = Heap.Pop(EAllowShrinking::No);
+				if (!Heap.IsEmpty())
+				{
+					Heap[0] = Last;
+					int32 Parent = 0;
+					for (;;)
+					{
+						const int32 Left = Parent * 2 + 1;
+						const int32 Right = Left + 1;
+						if (Left >= Heap.Num())
+						{
+							break;
+						}
+						int32 Smallest = Left;
+						if (Right < Heap.Num() && Heap[Right].Distance < Heap[Left].Distance)
+						{
+							Smallest = Right;
+						}
+						if (Heap[Parent].Distance <= Heap[Smallest].Distance)
+						{
+							break;
+						}
+						Heap.Swap(Parent, Smallest);
+						Parent = Smallest;
 					}
 				}
-			}
-			else
+				return Result;
+			};
+
+			IntegrationField[GoalIndex] = 0.0f;
+			HeapPush({GoalIndex, 0.0f});
+
+			const int32 OffsetX[8] = {-1, 1, 0, 0, -1, -1, 1, 1};
+			const int32 OffsetY[8] = {0, 0, -1, 1, -1, 1, -1, 1};
+
+			while (!Heap.IsEmpty())
 			{
-				const int32 SearchEnd = FMath::Min(SegmentIndex + 3, LastSegmentIndex);
-				float BestDistanceSquared = TNumericLimits<float>::Max();
-				int32 BestSegmentIndex = SegmentIndex;
-
-				for (int32 PathIndex = SegmentIndex; PathIndex <= SearchEnd; ++PathIndex)
+				const FFlowHeapNode Current = HeapPop();
+				if (Current.Distance > IntegrationField[Current.Index])
 				{
-					const FVector ClosestPoint = FMath::ClosestPointOnSegment(
-						CurrentLocation, (*CachedPath)[PathIndex], (*CachedPath)[PathIndex + 1]);
-					const float DistanceSquared = FVector::DistSquared2D(CurrentLocation, ClosestPoint);
-
-					if (DistanceSquared < BestDistanceSquared)
-					{
-						BestDistanceSquared = DistanceSquared;
-						BestSegmentIndex = PathIndex;
-					}
+					continue;
 				}
 
-				SegmentIndex = BestSegmentIndex;
-			}
+				const int32 X = Current.Index % GridWidth;
+				const int32 Y = Current.Index / GridWidth;
 
-			// Advance monotonically through route corners.
-			while (SegmentIndex < LastSegmentIndex
-				&& FVector::DistSquared2D(CurrentLocation, (*CachedPath)[SegmentIndex + 1])
-					< FMath::Square(WaypointReachDistance))
-			{
-				++SegmentIndex;
-			}
-
-			const FVector SegmentStart = (*CachedPath)[SegmentIndex];
-			const FVector SegmentEnd = (*CachedPath)[SegmentIndex + 1];
-			const FVector ClosestPointOnRoute =
-				FMath::ClosestPointOnSegment(CurrentLocation, SegmentStart, SegmentEnd);
-
-			// If an entity is outside the route corridor, first steer back to
-			// the current segment. Otherwise follow the segment toward its end.
-			const FVector RouteTarget =
-				FVector::DistSquared2D(CurrentLocation, ClosestPointOnRoute) > FMath::Square(100.0f)
-				? ClosestPointOnRoute
-				: SegmentEnd;
-
-			const FVector RouteDirection = (RouteTarget - CurrentLocation).GetSafeNormal2D();
-			if (RouteDirection.IsNearlyZero())
-			{
-				continue;
-			}
-
-			// Separation is restricted to the direction perpendicular to the
-			// route, so it cannot overpower navigation or send agents backward.
-			FVector2D Separation = FVector2D::ZeroVector;
-			const FIntPoint CenterCell = ToNeighborCell(CurrentLocation);
-
-			for (int32 CellX = -1; CellX <= 1; ++CellX)
-			{
-				for (int32 CellY = -1; CellY <= 1; ++CellY)
+				for (int32 DirectionIndex = 0; DirectionIndex < 8; ++DirectionIndex)
 				{
-					const FIntPoint NeighborCell(CenterCell.X + CellX, CenterCell.Y + CellY);
-					const TArray<FVector>* NeighborPositions = SpatialGrid.Find(NeighborCell);
-					if (!NeighborPositions)
+					const int32 NX = X + OffsetX[DirectionIndex];
+					const int32 NY = Y + OffsetY[DirectionIndex];
+					if (NX < 0 || NY < 0 || NX >= GridWidth || NY >= GridHeight)
 					{
 						continue;
 					}
 
-					for (const FVector& OtherLocation : *NeighborPositions)
+					const int32 NeighborIndex = ToGridIndex(NX, NY, GridWidth);
+					if (WalkableCells[NeighborIndex] == 0)
 					{
-						const FVector2D Offset(
-							OtherLocation.X - CurrentLocation.X,
-							OtherLocation.Y - CurrentLocation.Y);
-						const float DistanceSquared = Offset.SizeSquared();
+						continue;
+					}
 
-						if (DistanceSquared <= KINDA_SMALL_NUMBER
-							|| DistanceSquared >= SeparationRadiusSquared)
+					// Do not allow diagonal corner cutting through blocked cells.
+					if (DirectionIndex >= 4)
+					{
+						const int32 SideA = ToGridIndex(X + OffsetX[DirectionIndex], Y, GridWidth);
+						const int32 SideB = ToGridIndex(X, Y + OffsetY[DirectionIndex], GridWidth);
+						if (WalkableCells[SideA] == 0 || WalkableCells[SideB] == 0)
 						{
 							continue;
 						}
+					}
 
-						const float Distance = FMath::Sqrt(DistanceSquared);
-						const float Weight = 1.0f - (Distance / SeparationRadius);
-						Separation -= Offset.GetSafeNormal() * Weight;
+					const float StepCost = (DirectionIndex < 4) ? CellSize : CellSize * 1.41421356f;
+					const float Candidate = Current.Distance + StepCost;
+					if (Candidate < IntegrationField[NeighborIndex])
+					{
+						IntegrationField[NeighborIndex] = Candidate;
+						HeapPush({NeighborIndex, Candidate});
 					}
 				}
 			}
 
-			const FVector2D Route2D(RouteDirection.X, RouteDirection.Y);
-			const FVector2D RouteSide(-Route2D.Y, Route2D.X);
+			// Convert the integration field into one direction per walkable cell.
+			for (int32 Y = 0; Y < GridHeight; ++Y)
+			{
+				for (int32 X = 0; X < GridWidth; ++X)
+				{
+					const int32 CellIndex = ToGridIndex(X, Y, GridWidth);
+					if (WalkableCells[CellIndex] == 0
+						|| IntegrationField[CellIndex] == TNumericLimits<float>::Max())
+					{
+						continue;
+					}
+
+					FVector Direction = FVector::ZeroVector;
+					const float Here = IntegrationField[CellIndex];
+
+					for (int32 DirectionIndex = 0; DirectionIndex < 8; ++DirectionIndex)
+					{
+						const int32 NX = X + OffsetX[DirectionIndex];
+						const int32 NY = Y + OffsetY[DirectionIndex];
+						if (NX < 0 || NY < 0 || NX >= GridWidth || NY >= GridHeight)
+						{
+							continue;
+						}
+
+						const int32 NeighborIndex = ToGridIndex(NX, NY, GridWidth);
+						if (WalkableCells[NeighborIndex] == 0
+							|| IntegrationField[NeighborIndex] >= Here)
+						{
+							continue;
+						}
+
+						const FVector Step(
+							static_cast<float>(OffsetX[DirectionIndex]),
+							static_cast<float>(OffsetY[DirectionIndex]),
+							0.0f);
+						Direction += Step / (DirectionIndex < 4 ? 1.0f : 1.41421356f);
+					}
+
+					FlowDirections[CellIndex] = Direction.GetSafeNormal2D();
+				}
+			}
+		}
+
+		CachedFlowGoal = ProjectedGoal.Location;
+		LastFlowFieldBuildTime = Now;
+
+		int32 WalkableCount = 0;
+		int32 ReachableCount = 0;
+		for (int32 Index = 0; Index < CellCount; ++Index)
+		{
+			WalkableCount += WalkableCells[Index] != 0 ? 1 : 0;
+			ReachableCount += IntegrationField[Index] < TNumericLimits<float>::Max() ? 1 : 0;
+		}
+
+		UE_LOG(LogTemp, Display,
+			TEXT("Mass Horde FlowField: Grid=%dx%d Cells=%d Walkable=%d Reachable=%d CellSize=%.0f Goal=%s"),
+			GridWidth, GridHeight, CellCount, WalkableCount, ReachableCount, CellSize,
+			*CachedFlowGoal.ToString());
+	}
+
+	const float SeparationRadiusSquared = FMath::Square(SeparationRadius);
+	const FVector ProjectionExtent(CellSize * 0.5f, CellSize * 0.5f, 300.0f);
+
+	EntityQuery.ForEachEntityChunk(Context,
+		[&SpatialGrid, &ToNeighborCell, this, DeltaTime, NavigationSystem,
+		 SeparationRadiusSquared, ProjectionExtent]
+		(FMassExecutionContext& ChunkContext)
+	{
+		const TArrayView<FTransformFragment> Transforms =
+			ChunkContext.GetMutableFragmentView<FTransformFragment>();
+
+		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
+		{
+			FTransform& Transform = Transforms[Index].GetMutableTransform();
+			const FVector Current = Transform.GetLocation();
+
+			const int32 X = FMath::RoundToInt((Current.X - GridOrigin.X) / CellSize);
+			const int32 Y = FMath::RoundToInt((Current.Y - GridOrigin.Y) / CellSize);
+			if (X < 0 || Y < 0 || X >= GridWidth || Y >= GridHeight)
+			{
+				continue;
+			}
+
+			const int32 CellIndex = ToGridIndex(X, Y, GridWidth);
+			if (!FlowDirections.IsValidIndex(CellIndex) || WalkableCells[CellIndex] == 0)
+			{
+				continue;
+			}
+
+			FVector FlowDirection = FlowDirections[CellIndex];
+			if (FlowDirection.IsNearlyZero())
+			{
+				continue;
+			}
+
+			// Local separation is deliberately weaker than the shared global
+			// flow so crowd pressure cannot make the group orbit or reverse.
+			FVector2D Separation = FVector2D::ZeroVector;
+			const FIntPoint CenterCell = ToNeighborCell(Current);
+			for (int32 DX = -1; DX <= 1; ++DX)
+			{
+				for (int32 DY = -1; DY <= 1; ++DY)
+				{
+					const TArray<FVector>* Neighbors = SpatialGrid.Find(
+						FIntPoint(CenterCell.X + DX, CenterCell.Y + DY));
+					if (!Neighbors)
+					{
+						continue;
+					}
+
+					for (const FVector& Other : *Neighbors)
+					{
+						const FVector2D Offset(Other.X - Current.X, Other.Y - Current.Y);
+						const float DistSq = Offset.SizeSquared();
+						if (DistSq <= KINDA_SMALL_NUMBER || DistSq >= SeparationRadiusSquared)
+						{
+							continue;
+						}
+						const float Distance = FMath::Sqrt(DistSq);
+						Separation -= Offset.GetSafeNormal() * (1.0f - Distance / SeparationRadius);
+					}
+				}
+			}
+
+			const FVector2D Flow2D(FlowDirection.X, FlowDirection.Y);
 			const FVector2D Separation2D = Separation.GetSafeNormal();
-			const float SideAmount = FVector2D::DotProduct(Separation2D, RouteSide);
-			const FVector2D Steering2D =
-				(Route2D + RouteSide * SideAmount * SeparationStrength).GetSafeNormal();
-
-			if (Steering2D.IsNearlyZero())
+			const FVector2D Steering = (Flow2D + Separation2D * SeparationStrength).GetSafeNormal();
+			if (Steering.IsNearlyZero())
 			{
 				continue;
 			}
 
-			const FVector MoveDirection(Steering2D.X, Steering2D.Y, 0.0f);
-			const FVector DesiredLocation =
-				CurrentLocation + MoveDirection * MoveSpeed * DeltaTime;
+			const FVector MoveDirection(Steering.X, Steering.Y, 0.0f);
+			const FVector Desired = Current + MoveDirection * MoveSpeed * DeltaTime;
 
-			FNavLocation GroundLocation;
-			if (!NavigationSystem->ProjectPointToNavigation(
-				DesiredLocation, GroundLocation, SmallProjectionExtent))
+			FNavLocation Ground;
+			if (!NavigationSystem->ProjectPointToNavigation(Desired, Ground, ProjectionExtent))
 			{
 				continue;
 			}
 
-			// Reject large projection snaps; those can place an entity on the
-			// other side of a nearby wall instead of following its route.
-			if (FVector::DistSquared2D(DesiredLocation, GroundLocation.Location) > FMath::Square(75.0f))
+			// Reject large lateral snaps so a nearby wall cannot teleport an
+			// agent onto another navmesh island.
+			if (FVector::DistSquared2D(Desired, Ground.Location) > FMath::Square(CellSize * 0.45f))
 			{
 				continue;
 			}
 
 			const FRotator DesiredRotation = MoveDirection.Rotation();
-			const FRotator SmoothedRotation = FMath::RInterpTo(
+			const FRotator NewRotation = FMath::RInterpTo(
 				Transform.GetRotation().Rotator(), DesiredRotation, DeltaTime, TurnRate);
 
-			Transform.SetLocation(GroundLocation.Location);
-			Transform.SetRotation(SmoothedRotation.Quaternion());
+			Transform.SetLocation(Ground.Location);
+			Transform.SetRotation(NewRotation.Quaternion());
 		}
 	});
 }
