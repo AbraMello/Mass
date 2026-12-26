@@ -378,10 +378,11 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				continue;
 			}
 
-			const FVector* SharedFlowDirection = Route->FlowDirections.Find(ToNeighborCell(Current));
-			FVector MoveDirection = SharedFlowDirection
-				? *SharedFlowDirection
-				: (FindRouteLookAhead(Route->Points, Current, RouteLookAhead) - Current).GetSafeNormal();
+			// Steer each agent toward its own look-ahead point on the actual
+			// Recast corridor. A coarse shared cell direction can point across
+			// the ramp entrance or toward the wrong side of a narrow navmesh link.
+			const FVector RouteLookAheadPoint = FindRouteLookAhead(Route->Points, Current, RouteLookAhead);
+			FVector MoveDirection = (RouteLookAheadPoint - Current).GetSafeNormal();
 			if (MoveDirection.IsNearlyZero())
 			{
 				Velocities[Index].Velocity = FVector2D::ZeroVector;
@@ -418,13 +419,18 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				Neighbors.Add(CandidateNeighbors[NeighborIndex].Value);
 
 			const FVector2D PreferredVelocity(MoveDirection.X * MoveSpeed, MoveDirection.Y * MoveSpeed);
-			const FVector2D SafeVelocity = MassHordeRVO2::Solve(
+			FVector2D SafeVelocity = MassHordeRVO2::Solve(
 				FVector2D(Current.X, Current.Y), Velocities[Index].Velocity, PreferredVelocity,
 				Neighbors, RVO2AgentRadius, MoveSpeed, RVO2TimeHorizon, DeltaTime);
-			if (SafeVelocity.IsNearlyZero())
+
+			// ORCA can return almost zero when a dense crowd reaches a narrow
+			// bottleneck. Preserve a small amount of route-directed progress so
+			// the group can feed through the ramp entrance instead of deadlocking.
+			const float MinimumProgressSpeed = MoveSpeed * 0.18f;
+			if (SafeVelocity.Size() < MinimumProgressSpeed)
 			{
-				Velocities[Index].Velocity = FVector2D::ZeroVector;
-				continue;
+				const FVector2D RouteProgress = PreferredVelocity.GetSafeNormal() * MinimumProgressSpeed;
+				SafeVelocity = SafeVelocity * 0.5f + RouteProgress * 0.5f;
 			}
 			const float SpeedScale = PreferredVelocity.SizeSquared() > KINDA_SMALL_NUMBER
 				? SafeVelocity.Size() / PreferredVelocity.Size() : 0.0f;
