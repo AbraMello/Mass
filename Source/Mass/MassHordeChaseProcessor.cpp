@@ -168,7 +168,9 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	{
 		SharedRoutes.Reset();
 		PendingRouteBuilds.Reset();
+		PendingRouteBuildIndex = 0;
 		QueuedRouteKeys.Reset();
+		RouteRetryAfter.Reset();
 		CachedRouteGoal = ProjectedGoal.Location;
 		LastRouteBuildTime = Now;
 	}
@@ -177,7 +179,9 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	// valid. A region shares one Recast path between all entities in that region.
 	for (const TPair<FIntVector, FVector>& Region : RegionRepresentatives)
 	{
-		if (!SharedRoutes.Contains(Region.Key) && !QueuedRouteKeys.Contains(Region.Key))
+		const double* RetryAfter = RouteRetryAfter.Find(Region.Key);
+		if (!SharedRoutes.Contains(Region.Key) && !QueuedRouteKeys.Contains(Region.Key)
+			&& (!RetryAfter || Now >= *RetryAfter))
 		{
 			PendingRouteBuilds.Emplace(Region.Key, Region.Value);
 			QueuedRouteKeys.Add(Region.Key);
@@ -188,16 +192,18 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	// thousands of agents occupy many regions or when the player changes floors.
 	constexpr int32 MaxRouteBuildsPerFrame = 6;
 	int32 RoutesBuiltThisFrame = 0;
-	while (!PendingRouteBuilds.IsEmpty() && RoutesBuiltThisFrame < MaxRouteBuildsPerFrame)
+	while (PendingRouteBuildIndex < PendingRouteBuilds.Num()
+		&& RoutesBuiltThisFrame < MaxRouteBuildsPerFrame)
 	{
-		const TPair<FIntVector, FVector> Region = PendingRouteBuilds[0];
-		PendingRouteBuilds.RemoveAt(0, 1, EAllowShrinking::No);
+		const TPair<FIntVector, FVector> Region = PendingRouteBuilds[PendingRouteBuildIndex++];
 		++RoutesBuiltThisFrame;
 
 		FNavLocation ProjectedStart;
 		if (!NavigationSystem->ProjectPointToNavigation(
 			Region.Value, ProjectedStart, FVector(300.0f, 300.0f, 600.0f)))
 		{
+			QueuedRouteKeys.Remove(Region.Key);
+			RouteRetryAfter.Add(Region.Key, Now + 1.0);
 			continue;
 		}
 
@@ -205,13 +211,55 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			World, ProjectedStart.Location, ProjectedGoal.Location, nullptr);
 		if (!NavPath || NavPath->PathPoints.Num() < 2)
 		{
+			QueuedRouteKeys.Remove(Region.Key);
+			RouteRetryAfter.Add(Region.Key, Now + 1.0);
 			continue;
 		}
 
 		FSharedNavRoute Route;
 		Route.Start = ProjectedStart.Location;
 		Route.Points = NavPath->PathPoints;
+
+		// Convert the shared Recast path into a local 3D flow field. Every cell
+		// in this region receives a direction toward the route corridor and
+		// forward along it. All agents in a cell reuse the same steering data.
+		constexpr float FlowCellSize = 250.0f;
+		const FVector RegionMin(
+			Region.Key.X * RouteRegionSize,
+			Region.Key.Y * RouteRegionSize,
+			Region.Key.Z * RouteHeightLayerSize);
+		const int32 MinCellX = FMath::FloorToInt(RegionMin.X / FlowCellSize);
+		const int32 MaxCellX = FMath::FloorToInt((RegionMin.X + RouteRegionSize) / FlowCellSize);
+		const int32 MinCellY = FMath::FloorToInt(RegionMin.Y / FlowCellSize);
+		const int32 MaxCellY = FMath::FloorToInt((RegionMin.Y + RouteRegionSize) / FlowCellSize);
+		const int32 CellZ = FMath::FloorToInt((RegionMin.Z + RouteHeightLayerSize * 0.5f) / FlowCellSize);
+
+		for (int32 CellX = MinCellX; CellX <= MaxCellX; ++CellX)
+		{
+			for (int32 CellY = MinCellY; CellY <= MaxCellY; ++CellY)
+			{
+				const FIntVector Cell(CellX, CellY, CellZ);
+				const FVector CellCenter(
+					(CellX + 0.5f) * FlowCellSize,
+					(CellY + 0.5f) * FlowCellSize,
+					(CellZ + 0.5f) * FlowCellSize);
+				const FVector FlowTarget = FindRouteLookAhead(Route.Points, CellCenter, FlowCellSize);
+				const FVector FlowDirection = (FlowTarget - CellCenter).GetSafeNormal();
+				if (!FlowDirection.IsNearlyZero())
+				{
+					Route.FlowDirections.Add(Cell, FlowDirection);
+				}
+			}
+		}
+
 		SharedRoutes.Add(Region.Key, MoveTemp(Route));
+		RouteRetryAfter.Remove(Region.Key);
+	}
+
+	if (PendingRouteBuildIndex >= PendingRouteBuilds.Num())
+	{
+		PendingRouteBuilds.Reset();
+		PendingRouteBuildIndex = 0;
 	}
 
 	if (RoutesBuiltThisFrame > 0)
@@ -243,8 +291,10 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				continue;
 			}
 
-			const FVector LookAheadPoint = FindRouteLookAhead(Route->Points, Current, RouteLookAhead);
-			FVector MoveDirection = (LookAheadPoint - Current).GetSafeNormal();
+			const FVector* SharedFlowDirection = Route->FlowDirections.Find(ToNeighborCell(Current));
+			FVector MoveDirection = SharedFlowDirection
+				? *SharedFlowDirection
+				: (FindRouteLookAhead(Route->Points, Current, RouteLookAhead) - Current).GetSafeNormal();
 			if (MoveDirection.IsNearlyZero())
 			{
 				continue;
