@@ -37,19 +37,19 @@ private:
 	float MoveSpeed = 350.0f;
 
 	UPROPERTY()
-	float RVO2AgentRadius = 85.0f;
+	float RVO2AgentRadius = 55.0f;
 
 	UPROPERTY()
 	float AttackRange = 180.0f;
 
 	UPROPERTY()
-	float RVO2NeighborDistance = 450.0f;
+	float RVO2NeighborDistance = 350.0f;
 
 	UPROPERTY()
-	float RVO2TimeHorizon = 2.0f;
+	float RVO2TimeHorizon = 1.25f;
 
 	UPROPERTY()
-	int32 RVO2MaxNeighbors = 10;
+	int32 RVO2MaxNeighbors = 8;
 
 	UPROPERTY()
 	float TurnRate = 8.0f;
