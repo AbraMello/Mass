@@ -54,10 +54,10 @@ private:
 	float TurnRate = 8.0f;
 
 	UPROPERTY()
-	float RouteLookAhead = 350.0f;
+	float RouteLookAhead = 120.0f;
 
 	UPROPERTY()
-	float RouteRegionSize = 450.0f;
+	float RouteRegionSize = 350.0f;
 
 	UPROPERTY()
 	float RouteHeightLayerSize = 180.0f;
