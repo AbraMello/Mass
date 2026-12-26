@@ -380,57 +380,53 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				continue;
 			}
 
-			FVector2D Separation = FVector2D::ZeroVector;
+			TArray<TPair<float, MassHordeRVO2::FAgent>> CandidateNeighbors;
 			const FIntVector CenterCell = ToNeighborCell(Current);
+			constexpr float NeighborDistance = 450.0f;
+			const float NeighborDistanceSq = FMath::Square(NeighborDistance);
 			for (int32 DX = -1; DX <= 1; ++DX)
 			{
 				for (int32 DY = -1; DY <= 1; ++DY)
 				{
 					for (int32 DZ = -1; DZ <= 1; ++DZ)
 					{
-						const TArray<FVector>* Neighbors = SpatialGrid.Find(
+						const TArray<MassHordeRVO2::FAgent>* CellAgents = SpatialGrid.Find(
 							FIntVector(CenterCell.X + DX, CenterCell.Y + DY, CenterCell.Z + DZ));
-						if (!Neighbors)
+						if (!CellAgents) continue;
+						for (const MassHordeRVO2::FAgent& Other : *CellAgents)
 						{
-							continue;
-						}
-
-						for (const FVector& Other : *Neighbors)
-						{
-							// Ignore agents on a different floor even when their XY
-							// coordinates overlap in the crowd hash grid.
-							if (FMath::Abs(Other.Z - Current.Z) > 160.0f)
-							{
-								continue;
-							}
-
-							const FVector2D Offset(Other.X - Current.X, Other.Y - Current.Y);
-							const float DistanceSquared = Offset.SizeSquared();
-							if (DistanceSquared <= KINDA_SMALL_NUMBER || DistanceSquared >= SeparationRadiusSquared)
-							{
-								continue;
-							}
-
-							const float Distance = FMath::Sqrt(DistanceSquared);
-							Separation -= Offset.GetSafeNormal() * (1.0f - Distance / SeparationRadius);
+							const float DistanceSq = FVector2D::DistSquared(Other.Position, FVector2D(Current.X, Current.Y));
+							if (DistanceSq <= KINDA_SMALL_NUMBER || DistanceSq > NeighborDistanceSq) continue;
+							CandidateNeighbors.Emplace(DistanceSq, Other);
 						}
 					}
 				}
 			}
-			const FVector2D RouteDirection2D(MoveDirection.X, MoveDirection.Y);
-			const FVector2D Steering2D =
-				(RouteDirection2D + Separation.GetSafeNormal() * SeparationStrength).GetSafeNormal();
-			if (!Steering2D.IsNearlyZero())
+			CandidateNeighbors.Sort([](const TPair<float, MassHordeRVO2::FAgent>& A,
+				const TPair<float, MassHordeRVO2::FAgent>& B) { return A.Key < B.Key; });
+			TArray<MassHordeRVO2::FAgent> Neighbors;
+			const int32 NeighborCount = FMath::Min(CandidateNeighbors.Num(), 10);
+			Neighbors.Reserve(NeighborCount);
+			for (int32 NeighborIndex = 0; NeighborIndex < NeighborCount; ++NeighborIndex)
+				Neighbors.Add(CandidateNeighbors[NeighborIndex].Value);
+
+			const FVector2D PreferredVelocity(MoveDirection.X * MoveSpeed, MoveDirection.Y * MoveSpeed);
+			const FVector2D SafeVelocity = MassHordeRVO2::Solve(
+				FVector2D(Current.X, Current.Y), Velocities[Index].Velocity, PreferredVelocity,
+				Neighbors, 85.0f, MoveSpeed, 2.0f, DeltaTime);
+			FVector SafeMoveDirection(SafeVelocity.X, SafeVelocity.Y, MoveDirection.Z);
+			SafeMoveDirection = SafeMoveDirection.GetSafeNormal();
+			if (SafeMoveDirection.IsNearlyZero())
 			{
-				MoveDirection.X = Steering2D.X;
-				MoveDirection.Y = Steering2D.Y;
-				MoveDirection = MoveDirection.GetSafeNormal();
+				Velocities[Index].Velocity = FVector2D::ZeroVector;
+				continue;
 			}
 
-			const FVector Desired = Current + MoveDirection * MoveSpeed * DeltaTime;
+			const FVector Desired = Current + SafeMoveDirection * MoveSpeed * DeltaTime;
 			FNavLocation Ground;
 			if (!NavigationSystem->ProjectPointToNavigation(Desired, Ground, ProjectionExtent))
 			{
+				Velocities[Index].Velocity = FVector2D::ZeroVector;
 				continue;
 			}
 
@@ -439,12 +435,14 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			if (FVector::DistSquared2D(Desired, Ground.Location) > FMath::Square(180.0f)
 				|| FMath::Abs(Desired.Z - Ground.Location.Z) > 250.0f)
 			{
+				Velocities[Index].Velocity = FVector2D::ZeroVector;
 				continue;
 			}
 
 			const FVector ActualMove = Ground.Location - Current;
 			if (ActualMove.IsNearlyZero())
 			{
+				Velocities[Index].Velocity = FVector2D::ZeroVector;
 				continue;
 			}
 
