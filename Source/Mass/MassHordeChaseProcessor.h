@@ -40,6 +40,9 @@ private:
 	float SeparationRadius = 170.0f;
 
 	UPROPERTY()
+	float AttackRange = 180.0f;
+
+	UPROPERTY()
 	float SeparationStrength = 0.12f;
 
 	UPROPERTY()
