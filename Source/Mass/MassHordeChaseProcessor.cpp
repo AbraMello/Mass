@@ -148,6 +148,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 	TArray<FVector> EntityLocations;
 	TMap<FIntVector, TArray<MassHordeRVO2::FAgent>> SpatialGrid;
+	uint32 GatheredAgentId = 0;
 	TMap<FIntVector, FVector> RegionRepresentatives;
 	TMap<FIntVector, FVector> RegionGoals;
 	EntityLocations.Reserve(1024);
@@ -165,7 +166,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	};
 
 	EntityQuery.ForEachEntityChunk(Context, [&EntityLocations, &SpatialGrid, &RegionRepresentatives, &RegionGoals,
-		&ToNeighborCell, &TargetLocations, this](FMassExecutionContext& ChunkContext)
+		&ToNeighborCell, &TargetLocations, &GatheredAgentId, this](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FTransformFragment> Transforms =
 			ChunkContext.GetFragmentView<FTransformFragment>();
@@ -174,7 +175,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		{
 			const FVector Position = Transforms[Index].GetTransform().GetLocation();
 			EntityLocations.Add(Position);
-			SpatialGrid.FindOrAdd(ToNeighborCell(Position)).Add({ FVector2D(Position.X, Position.Y), ChunkContext.GetFragmentView<FMassHordeVelocityFragment>()[Index].Velocity, static_cast<float>(Position.Z) });
+			SpatialGrid.FindOrAdd(ToNeighborCell(Position)).Add({ FVector2D(Position.X, Position.Y), ChunkContext.GetFragmentView<FMassHordeVelocityFragment>()[Index].Velocity, static_cast<float>(Position.Z), GatheredAgentId++ });
 
 			int32 TargetIndex = 0;
 			float BestTargetDistance = TNumericLimits<float>::Max();
@@ -312,9 +313,10 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	}
 
 	const FVector ProjectionExtent(120.0f, 120.0f, 700.0f);
+	uint32 MovingAgentId = 0;
 
 	EntityQuery.ForEachEntityChunk(Context,
-		[&SpatialGrid, &ToNeighborCell, &TargetLocations, this, DeltaTime, NavigationSystem,
+		[&SpatialGrid, &ToNeighborCell, &TargetLocations, &MovingAgentId, this, DeltaTime, NavigationSystem,
 		 ProjectionExtent](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FTransformFragment> Transforms =
@@ -323,17 +325,19 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			ChunkContext.GetMutableFragmentView<FMassHordeBehaviorFragment>();
 		const TArrayView<FMassHordeVelocityFragment> Velocities =
 			ChunkContext.GetMutableFragmentView<FMassHordeVelocityFragment>();
+		static_cast<void>(Velocities);
 
 		TArray<TPair<float, MassHordeRVO2::FAgent>> CandidateNeighbors;
-		CandidateNeighbors.Reserve(16);
+		CandidateNeighbors.Reserve(32);
 		TArray<MassHordeRVO2::FAgent> Neighbors;
-		Neighbors.Reserve(10);
+		Neighbors.Reserve(16);
 		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
 		{
 			CandidateNeighbors.Reset();
 			Neighbors.Reset();
 			FTransform& Transform = Transforms[Index].GetMutableTransform();
 			const FVector Current = Transform.GetLocation();
+			const uint32 OwnAgentId = MovingAgentId++;
 
 			int32 TargetIndex = 0;
 			float BestTargetDistance = TNumericLimits<float>::Max();
@@ -405,7 +409,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			const FVector2D PreferredVelocity(MoveDirection.X * MoveSpeed, MoveDirection.Y * MoveSpeed);
 			FVector2D SafeVelocity = MassHordeRVO2::Solve(
 				FVector2D(Current.X, Current.Y), Velocities[Index].Velocity, PreferredVelocity,
-				Neighbors, RVO2AgentRadius, MoveSpeed, RVO2TimeHorizon, DeltaTime);
+				Neighbors, RVO2AgentRadius, MoveSpeed, RVO2TimeHorizon, DeltaTime, OwnAgentId);
 
 			// ORCA can return almost zero when a dense crowd reaches a narrow
 			// bottleneck. Preserve a small amount of route-directed progress so
