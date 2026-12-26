@@ -267,23 +267,26 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 						for (const FVector& Other : *Neighbors)
 						{
+							// Ignore agents on a different floor even when their XY
+							// coordinates overlap in the crowd hash grid.
 							if (FMath::Abs(Other.Z - Current.Z) > 160.0f)
 							{
 								continue;
 							}
+
 							const FVector2D Offset(Other.X - Current.X, Other.Y - Current.Y);
-						const float DistanceSquared = Offset.SizeSquared();
-						if (DistanceSquared <= KINDA_SMALL_NUMBER || DistanceSquared >= SeparationRadiusSquared)
-						{
-							continue;
+							const float DistanceSquared = Offset.SizeSquared();
+							if (DistanceSquared <= KINDA_SMALL_NUMBER || DistanceSquared >= SeparationRadiusSquared)
+							{
+								continue;
+							}
+
+							const float Distance = FMath::Sqrt(DistanceSquared);
+							Separation -= Offset.GetSafeNormal() * (1.0f - Distance / SeparationRadius);
 						}
-						const float Distance = FMath::Sqrt(DistanceSquared);
-						Separation -= Offset.GetSafeNormal() * (1.0f - Distance / SeparationRadius);
-					}
 					}
 				}
 			}
-
 			const FVector2D RouteDirection2D(MoveDirection.X, MoveDirection.Y);
 			const FVector2D Steering2D =
 				(RouteDirection2D + Separation.GetSafeNormal() * SeparationStrength).GetSafeNormal();
