@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassHordeChaseProcessor.h"
+#include "MassHordeEnemyTrait.h"
 
 #include "MassCommonFragments.h"
 #include "MassExecutionContext.h"
@@ -85,6 +86,7 @@ UMassHordeChaseProcessor::UMassHordeChaseProcessor()
 void UMassHordeChaseProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassHordeBehaviorFragment>(EMassFragmentAccess::ReadWrite);
 }
 
 void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -332,6 +334,8 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	{
 		const TArrayView<FTransformFragment> Transforms =
 			ChunkContext.GetMutableFragmentView<FTransformFragment>();
+		const TArrayView<FMassHordeBehaviorFragment> Behaviors =
+			ChunkContext.GetMutableFragmentView<FMassHordeBehaviorFragment>();
 
 		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
 		{
@@ -349,6 +353,13 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 					TargetIndex = CandidateIndex;
 				}
 			}
+			if (BestTargetDistance <= FMath::Square(AttackRange))
+			{
+				Behaviors[Index].State = EMassHordeBehaviorState::Attack;
+				continue;
+			}
+			Behaviors[Index].State = EMassHordeBehaviorState::Chase;
+
 			const FIntVector RegionKey = MakeRouteRegionKey(Current, RouteRegionSize, RouteHeightLayerSize, TargetIndex);
 			const FSharedNavRoute* Route = SharedRoutes.Find(RegionKey);
 			if (!Route || Route->Points.Num() < 2)
