@@ -397,9 +397,13 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 						if (!CellAgents) continue;
 						for (const MassHordeRVO2::FAgent& Other : *CellAgents)
 						{
+							if (Other.Id == OwnAgentId) continue;
 							if (FMath::Abs(Other.Height - Current.Z) > 160.0f) continue;
 							const float DistanceSq = (Other.Position - FVector2D(Current.X, Current.Y)).SizeSquared();
-							if (DistanceSq <= KINDA_SMALL_NUMBER || DistanceSq > NeighborDistanceSq) continue;
+							// Do not discard coincident agents: they are the highest
+							// priority separation case and RVO2 has a deterministic
+							// fallback direction for a zero-length separation vector.
+							if (DistanceSq > NeighborDistanceSq) continue;
 							CandidateNeighbors.Emplace(DistanceSq, Other);
 						}
 					}
