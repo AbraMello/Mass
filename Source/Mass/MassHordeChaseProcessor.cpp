@@ -159,7 +159,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		{
 			const FVector Position = Transforms[Index].GetTransform().GetLocation();
 			EntityLocations.Add(Position);
-			SpatialGrid.FindOrAdd(ToNeighborCell(Position)).Add({ FVector2D(Position.X, Position.Y), ChunkContext.GetFragmentView<FMassHordeVelocityFragment>()[Index].Velocity });
+			SpatialGrid.FindOrAdd(ToNeighborCell(Position)).Add({ FVector2D(Position.X, Position.Y), ChunkContext.GetFragmentView<FMassHordeVelocityFragment>()[Index].Velocity, Position.Z });
 
 			int32 TargetIndex = 0;
 			float BestTargetDistance = TNumericLimits<float>::Max();
@@ -327,12 +327,11 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			SharedRoutes.Num(), PendingRouteBuilds.Num(), RoutesBuiltThisFrame, TargetLocations.IsEmpty() ? TEXT("None") : *TargetLocations[0].ToString());
 	}
 
-	const float SeparationRadiusSquared = FMath::Square(SeparationRadius);
 	const FVector ProjectionExtent(120.0f, 120.0f, 700.0f);
 
 	EntityQuery.ForEachEntityChunk(Context,
 		[&SpatialGrid, &ToNeighborCell, &TargetLocations, this, DeltaTime, NavigationSystem,
-		 SeparationRadiusSquared, ProjectionExtent](FMassExecutionContext& ChunkContext)
+		 ProjectionExtent](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FTransformFragment> Transforms =
 			ChunkContext.GetMutableFragmentView<FTransformFragment>();
@@ -360,6 +359,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			if (BestTargetDistance <= FMath::Square(AttackRange))
 			{
 				Behaviors[Index].State = EMassHordeBehaviorState::Attack;
+				Velocities[Index].Velocity = FVector2D::ZeroVector;
 				continue;
 			}
 			Behaviors[Index].State = EMassHordeBehaviorState::Chase;
@@ -368,6 +368,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			const FSharedNavRoute* Route = SharedRoutes.Find(RegionKey);
 			if (!Route || Route->Points.Num() < 2)
 			{
+				Velocities[Index].Velocity = FVector2D::ZeroVector;
 				continue;
 			}
 
@@ -377,6 +378,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				: (FindRouteLookAhead(Route->Points, Current, RouteLookAhead) - Current).GetSafeNormal();
 			if (MoveDirection.IsNearlyZero())
 			{
+				Velocities[Index].Velocity = FVector2D::ZeroVector;
 				continue;
 			}
 
@@ -395,7 +397,8 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 						if (!CellAgents) continue;
 						for (const MassHordeRVO2::FAgent& Other : *CellAgents)
 						{
-							const float DistanceSq = FVector2D::DistSquared(Other.Position, FVector2D(Current.X, Current.Y));
+							if (FMath::Abs(Other.Height - Current.Z) > 160.0f) continue;
+							const float DistanceSq = (Other.Position - FVector2D(Current.X, Current.Y)).SizeSquared();
 							if (DistanceSq <= KINDA_SMALL_NUMBER || DistanceSq > NeighborDistanceSq) continue;
 							CandidateNeighbors.Emplace(DistanceSq, Other);
 						}
@@ -452,6 +455,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 			Transform.SetLocation(Ground.Location);
 			Transform.SetRotation(NewRotation.Quaternion());
+			Velocities[Index].Velocity = FVector2D(ActualMove.X, ActualMove.Y) / DeltaTime;
 		}
 	});
 }
