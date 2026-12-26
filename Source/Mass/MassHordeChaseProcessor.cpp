@@ -202,7 +202,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	{
 		for (int32 TargetIndex = 0; TargetIndex < TargetLocations.Num(); ++TargetIndex)
 		{
-			if (FVector::DistSquared(TargetLocations[TargetIndex], CachedRouteGoals[TargetIndex]) > FMath::Square(200.0f))
+			if (FVector::DistSquared(TargetLocations[TargetIndex], CachedRouteGoals[TargetIndex]) > FMath::Square(400.0f))
 			{
 				bGoalMoved = true;
 				break;
@@ -236,7 +236,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 	// Bound synchronous path queries per frame. This avoids a large hitch when
 	// thousands of agents occupy many regions or when the player changes floors.
-	constexpr int32 MaxRouteBuildsPerFrame = 6;
+	constexpr int32 MaxRouteBuildsPerFrame = 3;
 	int32 RoutesBuiltThisFrame = 0;
 	while (PendingRouteBuildIndex < PendingRouteBuilds.Num()
 		&& RoutesBuiltThisFrame < MaxRouteBuildsPerFrame)
