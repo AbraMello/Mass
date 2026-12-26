@@ -389,7 +389,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			}
 
 			const FIntVector CenterCell = ToNeighborCell(Current);
-			constexpr float NeighborDistance = 450.0f;
+			const float NeighborDistance = RVO2NeighborDistance;
 			const float NeighborDistanceSq = FMath::Square(NeighborDistance);
 			for (int32 DX = -1; DX <= 1; ++DX)
 			{
@@ -412,7 +412,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			}
 			CandidateNeighbors.Sort([](const TPair<float, MassHordeRVO2::FAgent>& A,
 				const TPair<float, MassHordeRVO2::FAgent>& B) { return A.Key < B.Key; });
-			const int32 NeighborCount = FMath::Min(CandidateNeighbors.Num(), 10);
+			const int32 NeighborCount = FMath::Min(CandidateNeighbors.Num(), RVO2MaxNeighbors);
 			Neighbors.Reserve(NeighborCount);
 			for (int32 NeighborIndex = 0; NeighborIndex < NeighborCount; ++NeighborIndex)
 				Neighbors.Add(CandidateNeighbors[NeighborIndex].Value);
@@ -420,7 +420,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			const FVector2D PreferredVelocity(MoveDirection.X * MoveSpeed, MoveDirection.Y * MoveSpeed);
 			const FVector2D SafeVelocity = MassHordeRVO2::Solve(
 				FVector2D(Current.X, Current.Y), Velocities[Index].Velocity, PreferredVelocity,
-				Neighbors, 85.0f, MoveSpeed, 2.0f, DeltaTime);
+				Neighbors, RVO2AgentRadius, MoveSpeed, RVO2TimeHorizon, DeltaTime);
 			if (SafeVelocity.IsNearlyZero())
 			{
 				Velocities[Index].Velocity = FVector2D::ZeroVector;
