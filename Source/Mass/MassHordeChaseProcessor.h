@@ -60,5 +60,5 @@ private:
 	TSet<FIntVector> QueuedRouteKeys;
 	TMap<FIntVector, double> RouteRetryAfter;
 	double LastRouteBuildTime = -1.0;
-	FVector CachedRouteGoal = FVector::ZeroVector;
+	TArray<FVector> CachedRouteGoals;
 };
