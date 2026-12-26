@@ -22,4 +22,5 @@ void UMassHordeEnemyTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildC
 	// MassDebugVisualizationTrait (or a navigation/capsule trait), not duplicated here.
 	BuildContext.AddFragment<FMassActorFragment>();
 	BuildContext.AddFragment<FMassHordeBehaviorFragment>();
+	BuildContext.AddFragment<FMassHordeVelocityFragment>();
 }
