@@ -146,7 +146,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	};
 
 	EntityQuery.ForEachEntityChunk(Context, [&EntityLocations, &SpatialGrid, &RegionRepresentatives, &RegionGoals,
-		&ToNeighborCell, &TargetLocations, this](FMassExecutionContext ChunkContext)
+		&ToNeighborCell, &TargetLocations, this](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FTransformFragment> Transforms =
 			ChunkContext.GetFragmentView<FTransformFragment>();
