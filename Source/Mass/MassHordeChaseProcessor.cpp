@@ -2,6 +2,7 @@
 
 #include "MassHordeChaseProcessor.h"
 #include "MassHordeEnemyTrait.h"
+#include "MassHordeRVO2.h"
 
 #include "MassCommonFragments.h"
 #include "MassExecutionContext.h"
@@ -87,6 +88,7 @@ void UMassHordeChaseProcessor::ConfigureQueries(const TSharedRef<FMassEntityMana
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassHordeBehaviorFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassHordeVelocityFragment>(EMassFragmentAccess::ReadWrite);
 }
 
 void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -130,7 +132,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	}
 
 	TArray<FVector> EntityLocations;
-	TMap<FIntVector, TArray<FVector>> SpatialGrid;
+	TMap<FIntVector, TArray<MassHordeRVO2::FAgent>> SpatialGrid;
 	TMap<FIntVector, FVector> RegionRepresentatives;
 	TMap<FIntVector, FVector> RegionGoals;
 	EntityLocations.Reserve(1024);
@@ -157,7 +159,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		{
 			const FVector Position = Transforms[Index].GetTransform().GetLocation();
 			EntityLocations.Add(Position);
-			SpatialGrid.FindOrAdd(ToNeighborCell(Position)).Add(Position);
+			SpatialGrid.FindOrAdd(ToNeighborCell(Position)).Add({ FVector2D(Position.X, Position.Y), ChunkContext.GetFragmentView<FMassHordeVelocityFragment>()[Index].Velocity });
 
 			int32 TargetIndex = 0;
 			float BestTargetDistance = TNumericLimits<float>::Max();
@@ -336,6 +338,8 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			ChunkContext.GetMutableFragmentView<FTransformFragment>();
 		const TArrayView<FMassHordeBehaviorFragment> Behaviors =
 			ChunkContext.GetMutableFragmentView<FMassHordeBehaviorFragment>();
+		const TArrayView<FMassHordeVelocityFragment> Velocities =
+			ChunkContext.GetMutableFragmentView<FMassHordeVelocityFragment>();
 
 		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
 		{
