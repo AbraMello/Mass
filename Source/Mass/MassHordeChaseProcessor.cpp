@@ -132,7 +132,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	const auto ToNeighborCell = [](const FVector& P)
 	{
 		constexpr float NeighborCellSize = 250.0f;
-		constexpr float HeightCellSize = 300.0f;
+		constexpr float HeightCellSize = 250.0f;
 		return FIntVector(
 			FMath::FloorToInt(P.X / NeighborCellSize),
 			FMath::FloorToInt(P.Y / NeighborCellSize),
