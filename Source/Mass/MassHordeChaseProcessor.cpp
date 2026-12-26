@@ -255,7 +255,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 	// Bound synchronous path queries per frame. This avoids a large hitch when
 	// thousands of agents occupy many regions or when the player changes floors.
-	constexpr int32 MaxRouteBuildsPerFrame = 3;
+	constexpr int32 MaxRouteBuildsPerFrame = 8;
 	int32 RoutesBuiltThisFrame = 0;
 	while (PendingRouteBuildIndex < PendingRouteBuilds.Num()
 		&& RoutesBuiltThisFrame < MaxRouteBuildsPerFrame)
@@ -265,10 +265,10 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 		FNavLocation ProjectedStart;
 		if (!NavigationSystem->ProjectPointToNavigation(
-			Region.Value, ProjectedStart, FVector(300.0f, 300.0f, 600.0f)))
+			Region.Value, ProjectedStart, FVector(500.0f, 500.0f, 350.0f)))
 		{
 			QueuedRouteKeys.Remove(Region.Key);
-			RouteRetryAfter.Add(Region.Key, Now + 1.0);
+			RouteRetryAfter.Add(Region.Key, Now + 0.25);
 			continue;
 		}
 
@@ -277,7 +277,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		if (!RouteGoal || !TargetLocations.IsValidIndex(TargetIndex))
 		{
 			QueuedRouteKeys.Remove(Region.Key);
-			RouteRetryAfter.Add(Region.Key, Now + 1.0);
+			RouteRetryAfter.Add(Region.Key, Now + 0.25);
 			continue;
 		}
 		UNavigationPath* NavPath = UNavigationSystemV1::FindPathToLocationSynchronously(
@@ -285,7 +285,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		if (!NavPath || NavPath->PathPoints.Num() < 2)
 		{
 			QueuedRouteKeys.Remove(Region.Key);
-			RouteRetryAfter.Add(Region.Key, Now + 1.0);
+			RouteRetryAfter.Add(Region.Key, Now + 0.25);
 			continue;
 		}
 
