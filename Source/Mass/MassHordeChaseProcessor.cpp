@@ -340,8 +340,14 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		const TArrayView<FMassHordeVelocityFragment> Velocities =
 			ChunkContext.GetMutableFragmentView<FMassHordeVelocityFragment>();
 
+		TArray<TPair<float, MassHordeRVO2::FAgent>> CandidateNeighbors;
+		CandidateNeighbors.Reserve(16);
+		TArray<MassHordeRVO2::FAgent> Neighbors;
+		Neighbors.Reserve(10);
 		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
 		{
+			CandidateNeighbors.Reset();
+			Neighbors.Reset();
 			FTransform& Transform = Transforms[Index].GetMutableTransform();
 			const FVector Current = Transform.GetLocation();
 
@@ -382,7 +388,6 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				continue;
 			}
 
-			TArray<TPair<float, MassHordeRVO2::FAgent>> CandidateNeighbors;
 			const FIntVector CenterCell = ToNeighborCell(Current);
 			constexpr float NeighborDistance = 450.0f;
 			const float NeighborDistanceSq = FMath::Square(NeighborDistance);
@@ -407,7 +412,6 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			}
 			CandidateNeighbors.Sort([](const TPair<float, MassHordeRVO2::FAgent>& A,
 				const TPair<float, MassHordeRVO2::FAgent>& B) { return A.Key < B.Key; });
-			TArray<MassHordeRVO2::FAgent> Neighbors;
 			const int32 NeighborCount = FMath::Min(CandidateNeighbors.Num(), 10);
 			Neighbors.Reserve(NeighborCount);
 			for (int32 NeighborIndex = 0; NeighborIndex < NeighborCount; ++NeighborIndex)
@@ -417,15 +421,16 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			const FVector2D SafeVelocity = MassHordeRVO2::Solve(
 				FVector2D(Current.X, Current.Y), Velocities[Index].Velocity, PreferredVelocity,
 				Neighbors, 85.0f, MoveSpeed, 2.0f, DeltaTime);
-			FVector SafeMoveDirection(SafeVelocity.X, SafeVelocity.Y, MoveDirection.Z);
-			SafeMoveDirection = SafeMoveDirection.GetSafeNormal();
-			if (SafeMoveDirection.IsNearlyZero())
+			if (SafeVelocity.IsNearlyZero())
 			{
 				Velocities[Index].Velocity = FVector2D::ZeroVector;
 				continue;
 			}
-
-			const FVector Desired = Current + SafeMoveDirection * MoveSpeed * DeltaTime;
+			const float SpeedScale = PreferredVelocity.SizeSquared() > KINDA_SMALL_NUMBER
+				? SafeVelocity.Size() / PreferredVelocity.Size() : 0.0f;
+			const FVector SafeVelocity3D(
+				SafeVelocity.X, SafeVelocity.Y, MoveDirection.Z * MoveSpeed * SpeedScale);
+			const FVector Desired = Current + SafeVelocity3D * DeltaTime;
 			FNavLocation Ground;
 			if (!NavigationSystem->ProjectPointToNavigation(Desired, Ground, ProjectionExtent))
 			{
