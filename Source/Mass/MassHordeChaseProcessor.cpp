@@ -436,14 +436,21 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				FVector2D(Current.X, Current.Y), Velocities[Index].Velocity, PreferredVelocity,
 				Neighbors, RVO2AgentRadius, MoveSpeed, RVO2TimeHorizon, DeltaTime, OwnAgentId);
 
-			// ORCA can return almost zero when a dense crowd reaches a narrow
-			// bottleneck. Preserve a small amount of route-directed progress so
-			// the group can feed through the ramp entrance instead of deadlocking.
-			const float MinimumProgressSpeed = MoveSpeed * 0.18f;
-			if (!bAttacking && SafeVelocity.Size() < MinimumProgressSpeed)
+			// In dense crowds ORCA may choose a strong sideways/backward velocity
+			// to satisfy every local constraint. That prevents the horde from
+			// feeding through ramps and toward the player. Preserve a guaranteed
+			// forward component; the post-projection separation pass below handles
+			// residual crowd compression without allowing the group to deadlock.
+			if (!bAttacking)
 			{
-				const FVector2D RouteProgress = PreferredVelocity.GetSafeNormal() * MinimumProgressSpeed;
-				SafeVelocity = SafeVelocity * 0.5f + RouteProgress * 0.5f;
+				const FVector2D RouteDirection = PreferredVelocity.GetSafeNormal();
+				const float ForwardSpeed = FVector2D::DotProduct(SafeVelocity, RouteDirection);
+				const float MinimumForwardSpeed = MoveSpeed * 0.40f;
+				if (ForwardSpeed < MinimumForwardSpeed)
+				{
+					SafeVelocity += RouteDirection * (MinimumForwardSpeed - ForwardSpeed);
+				}
+				SafeVelocity = SafeVelocity.GetClampedToMaxSize(MoveSpeed);
 			}
 			const float SpeedScale = PreferredVelocity.SizeSquared() > KINDA_SMALL_NUMBER
 				? SafeVelocity.Size() / PreferredVelocity.Size() : 0.0f;
