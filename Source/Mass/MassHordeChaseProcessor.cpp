@@ -533,11 +533,21 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			// brakes, or separates from nearby agents.
 			FVector FacingDirection = TargetLocations[TargetIndex] - Current;
 			FacingDirection.Z = 0.0f;
-			const FRotator DesiredRotation = FacingDirection.IsNearlyZero()
-				? Transform.GetRotation().Rotator()
-				: FRotator(0.0f, FacingDirection.Rotation().Yaw, 0.0f);
-			const FRotator NewRotation = FMath::RInterpTo(
-				Transform.GetRotation().Rotator(), DesiredRotation, DeltaTime, TurnRate);
+			FRotator NewRotation = Transform.GetRotation().Rotator();
+
+			// Close to the target, tiny positional changes can reverse the
+			// direction vector from frame to frame. Hold the last facing there
+			// instead of making the enemy twitch around the player's position.
+			constexpr float MinimumFacingDistance = 150.0f;
+			if (FacingDirection.SizeSquared() > FMath::Square(MinimumFacingDistance))
+			{
+				const float DesiredYaw = FacingDirection.Rotation().Yaw;
+				// A fixed angular speed avoids rapid correction snaps while
+				// keeping the enemy's facing independent from sidestep velocity.
+				NewRotation.Yaw = FMath::FixedTurn(NewRotation.Yaw, DesiredYaw, 180.0f * DeltaTime);
+				NewRotation.Pitch = 0.0f;
+				NewRotation.Roll = 0.0f;
+			}
 
 			Transform.SetLocation(Ground.Location);
 			Transform.SetRotation(NewRotation.Quaternion());
