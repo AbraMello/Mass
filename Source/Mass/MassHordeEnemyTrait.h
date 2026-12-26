@@ -15,6 +15,15 @@ enum class EMassHordeBehaviorState : uint8
 };
 
 USTRUCT()
+struct FMassHordeVelocityFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector2D Velocity = FVector2D::ZeroVector;
+};
+
+USTRUCT()
 struct FMassHordeBehaviorFragment : public FMassFragment
 {
 	GENERATED_BODY()
