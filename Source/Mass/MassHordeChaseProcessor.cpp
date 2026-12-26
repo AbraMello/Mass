@@ -123,7 +123,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	}
 
 	TArray<FVector> EntityLocations;
-	TMap<FIntPoint, TArray<FVector>> SpatialGrid;
+	TMap<FIntVector, TArray<FVector>> SpatialGrid;
 	TMap<FIntVector, FVector> RegionRepresentatives;
 	EntityLocations.Reserve(1024);
 	SpatialGrid.Reserve(256);
@@ -132,7 +132,11 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	const auto ToNeighborCell = [](const FVector& P)
 	{
 		constexpr float NeighborCellSize = 250.0f;
-		return FIntPoint(FMath::FloorToInt(P.X / NeighborCellSize), FMath::FloorToInt(P.Y / NeighborCellSize));
+		constexpr float HeightCellSize = 300.0f;
+		return FIntVector(
+			FMath::FloorToInt(P.X / NeighborCellSize),
+			FMath::FloorToInt(P.Y / NeighborCellSize),
+			FMath::FloorToInt(P.Z / HeightCellSize));
 	};
 
 	EntityQuery.ForEachEntityChunk(Context, [&EntityLocations, &SpatialGrid, &RegionRepresentatives,
@@ -159,49 +163,62 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 	const double Now = World->GetTimeSeconds();
 	const bool bGoalMoved = FVector::DistSquared(ProjectedGoal.Location, CachedRouteGoal) > FMath::Square(200.0f);
-	const bool bRebuild = LastRouteBuildTime < 0.0
-		|| (Now - LastRouteBuildTime) >= 0.75
-		|| bGoalMoved
-		|| SharedRoutes.IsEmpty();
-
-	if (bRebuild)
+	const bool bFirstBuild = LastRouteBuildTime < 0.0;
+	if (bFirstBuild || bGoalMoved)
 	{
 		SharedRoutes.Reset();
-		int32 FailedRoutes = 0;
-
-		// Each height/spatial region gets a genuine Recast NavMesh path to the
-		// player. This preserves ramp links and vertical transitions that a
-		// single-height 2D flow grid cannot represent.
-		for (const TPair<FIntVector, FVector>& Region : RegionRepresentatives)
-		{
-			FNavLocation ProjectedStart;
-			if (!NavigationSystem->ProjectPointToNavigation(
-				Region.Value, ProjectedStart, FVector(300.0f, 300.0f, 600.0f)))
-			{
-				++FailedRoutes;
-				continue;
-			}
-
-			UNavigationPath* NavPath = UNavigationSystemV1::FindPathToLocationSynchronously(
-				World, ProjectedStart.Location, ProjectedGoal.Location, nullptr);
-			if (!NavPath || NavPath->PathPoints.Num() < 2)
-			{
-				++FailedRoutes;
-				continue;
-			}
-
-			FSharedNavRoute Route;
-			Route.Start = ProjectedStart.Location;
-			Route.Points = NavPath->PathPoints;
-			SharedRoutes.Add(Region.Key, MoveTemp(Route));
-		}
-
+		PendingRouteBuilds.Reset();
+		QueuedRouteKeys.Reset();
 		CachedRouteGoal = ProjectedGoal.Location;
 		LastRouteBuildTime = Now;
+	}
 
+	// Discover new occupied regions without rebuilding routes that are already
+	// valid. A region shares one Recast path between all entities in that region.
+	for (const TPair<FIntVector, FVector>& Region : RegionRepresentatives)
+	{
+		if (!SharedRoutes.Contains(Region.Key) && !QueuedRouteKeys.Contains(Region.Key))
+		{
+			PendingRouteBuilds.Emplace(Region.Key, Region.Value);
+			QueuedRouteKeys.Add(Region.Key);
+		}
+	}
+
+	// Bound synchronous path queries per frame. This avoids a large hitch when
+	// thousands of agents occupy many regions or when the player changes floors.
+	constexpr int32 MaxRouteBuildsPerFrame = 6;
+	int32 RoutesBuiltThisFrame = 0;
+	while (!PendingRouteBuilds.IsEmpty() && RoutesBuiltThisFrame < MaxRouteBuildsPerFrame)
+	{
+		const TPair<FIntVector, FVector> Region = PendingRouteBuilds[0];
+		PendingRouteBuilds.RemoveAt(0, 1, EAllowShrinking::No);
+		++RoutesBuiltThisFrame;
+
+		FNavLocation ProjectedStart;
+		if (!NavigationSystem->ProjectPointToNavigation(
+			Region.Value, ProjectedStart, FVector(300.0f, 300.0f, 600.0f)))
+		{
+			continue;
+		}
+
+		UNavigationPath* NavPath = UNavigationSystemV1::FindPathToLocationSynchronously(
+			World, ProjectedStart.Location, ProjectedGoal.Location, nullptr);
+		if (!NavPath || NavPath->PathPoints.Num() < 2)
+		{
+			continue;
+		}
+
+		FSharedNavRoute Route;
+		Route.Start = ProjectedStart.Location;
+		Route.Points = NavPath->PathPoints;
+		SharedRoutes.Add(Region.Key, MoveTemp(Route));
+	}
+
+	if (RoutesBuiltThisFrame > 0)
+	{
 		UE_LOG(LogTemp, Display,
-			TEXT("Mass Horde NavMesh Routes: Regions=%d ValidRoutes=%d FailedRoutes=%d Goal=%s"),
-			RegionRepresentatives.Num(), SharedRoutes.Num(), FailedRoutes, *CachedRouteGoal.ToString());
+			TEXT("Mass Horde Shared Navigation: CachedRoutes=%d PendingRoutes=%d BuiltThisFrame=%d Goal=%s"),
+			SharedRoutes.Num(), PendingRouteBuilds.Num(), RoutesBuiltThisFrame, *CachedRouteGoal.ToString());
 	}
 
 	const float SeparationRadiusSquared = FMath::Square(SeparationRadius);
@@ -234,13 +251,15 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			}
 
 			FVector2D Separation = FVector2D::ZeroVector;
-			const FIntPoint CenterCell = ToNeighborCell(Current);
+			const FIntVector CenterCell = ToNeighborCell(Current);
 			for (int32 DX = -1; DX <= 1; ++DX)
 			{
 				for (int32 DY = -1; DY <= 1; ++DY)
 				{
+					for (int32 DZ = -1; DZ <= 1; ++DZ)
+					{
 					const TArray<FVector>* Neighbors = SpatialGrid.Find(
-						FIntPoint(CenterCell.X + DX, CenterCell.Y + DY));
+						FIntVector(CenterCell.X + DX, CenterCell.Y + DY, CenterCell.Z + DZ));
 					if (!Neighbors)
 					{
 						continue;
@@ -256,6 +275,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 						}
 						const float Distance = FMath::Sqrt(DistanceSquared);
 						Separation -= Offset.GetSafeNormal() * (1.0f - Distance / SeparationRadius);
+					}
 					}
 				}
 			}
