@@ -174,6 +174,23 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		}
 	});
 
+	// Drop regional data for areas no longer occupied. This keeps the route
+	// cache bounded as the horde moves through a large level.
+	for (auto It = SharedRoutes.CreateIterator(); It; ++It)
+	{
+		if (!RegionRepresentatives.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = RouteRetryAfter.CreateIterator(); It; ++It)
+	{
+		if (!RegionRepresentatives.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
 	if (EntityLocations.IsEmpty())
 	{
 		return;
