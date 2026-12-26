@@ -528,7 +528,14 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				continue;
 			}
 
-			const FRotator DesiredRotation = ActualMove.Rotation();
+			// Facing is independent from avoidance movement. Keep the enemy
+			// oriented toward its selected player target while it sidesteps,
+			// brakes, or separates from nearby agents.
+			FVector FacingDirection = TargetLocations[TargetIndex] - Current;
+			FacingDirection.Z = 0.0f;
+			const FRotator DesiredRotation = FacingDirection.IsNearlyZero()
+				? Transform.GetRotation().Rotator()
+				: FRotator(0.0f, FacingDirection.Rotation().Yaw, 0.0f);
 			const FRotator NewRotation = FMath::RInterpTo(
 				Transform.GetRotation().Rotator(), DesiredRotation, DeltaTime, TurnRate);
 
