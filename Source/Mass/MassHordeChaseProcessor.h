@@ -54,6 +54,8 @@ private:
 	float RouteHeightLayerSize = 250.0f;
 
 	TMap<FIntVector, FSharedNavRoute> SharedRoutes;
+	TArray<TPair<FIntVector, FVector>> PendingRouteBuilds;
+	TSet<FIntVector> QueuedRouteKeys;
 	double LastRouteBuildTime = -1.0;
 	FVector CachedRouteGoal = FVector::ZeroVector;
 };
