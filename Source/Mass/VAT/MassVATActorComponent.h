@@ -42,6 +42,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mass|VAT")
 	FName StartupAnimation = NAME_None;
 
+	/** Automatically switches between Idle and Walk using the owning actor's movement. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mass|VAT|Movement")
+	bool bAutoSelectMovementAnimations = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mass|VAT|Movement")
+	FName IdleAnimationName = FName(TEXT("Idle"));
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mass|VAT|Movement")
+	FName WalkAnimationName = FName(TEXT("Walk"));
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mass|VAT|Movement", meta=(ClampMin="0.0"))
+	float MovementSpeedThreshold = 5.0f;
+
 	UFUNCTION(BlueprintCallable, Category="Mass|VAT")
 	bool InitializeVAT();
 
@@ -72,10 +85,15 @@ private:
 	float PlaybackTime = 0.0f;
 	float PreviousLoopingPlayRate = 1.0f;
 	bool bAnimationFinished = false;
+	bool bIsOneShotPlayback = false;
+	FName CurrentAnimationName = NAME_None;
+	FVector PreviousOwnerLocation = FVector::ZeroVector;
+	bool bHasPreviousOwnerLocation = false;
 
 	bool ResolveTargetMesh();
 	void ApplyDataAssetToMaterials();
 	void SetAnimationFrameRange();
 	bool GetAnimationFrameRange(int32 SequenceIndex, int32& OutStartFrame, int32& OutEndFrame) const;
 	void UpdateFrame(float DeltaTime);
+	void UpdateMovementAnimation(float DeltaTime);
 };
