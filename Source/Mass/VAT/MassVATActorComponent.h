@@ -31,6 +31,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mass|VAT")
 	bool bLoop = true;
 
+	/** Index of ML_BoneAnimation_Mod in the parent material's layer stack (normally 0). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mass|VAT", meta=(ClampMin="0"))
+	int32 MaterialLayerIndex = 0;
+
 	UFUNCTION(BlueprintCallable, Category="Mass|VAT")
 	bool InitializeVAT();
 
