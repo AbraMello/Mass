@@ -285,7 +285,7 @@ void UMassVATActorComponent::ApplyDataAssetToMaterials()
 
 	if (VATMaterials.IsEmpty())
 	{
-		UE_LOG(LogTemp, Error, TEXT("Mass VAT: %s has no valid material slots. Assign the baked AnimToTexture Bone material to the static mesh."), *GetNameSafe(TargetMesh));
+		UE_LOG(LogTemp, Error, TEXT("Mass VAT: %s has no valid material slots for the generated Bone VAT material."), *GetNameSafe(TargetMesh));
 	}
 }
 
