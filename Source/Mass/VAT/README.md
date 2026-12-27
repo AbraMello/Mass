@@ -22,7 +22,9 @@ The component exposes these Blueprint-callable functions:
 - `Play VAT Animation By Index` — select an entry by its Anim Sequences index.
 - `Get Available Animations` — returns the enabled animation names.
 
-Use looping playback for Idle and Walk. Play Attack with looping disabled; when it finishes, it automatically resumes the last looping animation. The component drives the material's Frame parameter itself, so the Data Asset's Auto Play setting is not used for this actor-based controller.
+By default, the component automatically switches between `Idle` and `Walk` by measuring the owning actor's movement. The default names can be changed in the component settings if your Anim Sequence assets use different names.
+
+To trigger an attack, call `Play VAT Animation` with `Attack` and set looping to false. When it finishes, it automatically resumes the last looping animation (Idle or Walk). The component drives the material's Frame parameter itself, so the Data Asset's Auto Play setting is not used for this actor-based controller.
 
 ## Material requirement
 
