@@ -320,7 +320,11 @@ void UMassVATActorComponent::UpdateMovementAnimation(const float DeltaTime)
 	const FName DesiredAnimation = Speed > MovementSpeedThreshold ? WalkAnimationName : IdleAnimationName;
 	if (!DesiredAnimation.IsNone() && DesiredAnimation != CurrentAnimationName)
 	{
-		PlayAnimation(DesiredAnimation, true, PlayRate);
+		if (!PlayAnimation(DesiredAnimation, true, PlayRate))
+		{
+			bAutoSelectMovementAnimations = false;
+			UE_LOG(LogTemp, Warning, TEXT("Mass VAT: automatic locomotion switching disabled. Check IdleAnimationName and WalkAnimationName on %s."), *GetNameSafe(this));
+		}
 	}
 }
 
