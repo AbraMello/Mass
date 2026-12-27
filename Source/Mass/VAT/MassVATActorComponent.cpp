@@ -22,7 +22,7 @@ namespace MassVAT
 	static const FName SizeBBox(TEXT("SizeBBox"));
 	static const FName BonePositionTexture(TEXT("BonePositionTexture"));
 	static const FName BoneRotationTexture(TEXT("BoneRotationTexture"));
-	static const FName BoneWeightsTexture(TEXT("BoneWeightsTexture"));
+	static const FName BoneWeightTexture(TEXT("BoneWeightTexture"));
 
 	static FMaterialParameterInfo LayerParameter(const FName& Name, const int32 LayerIndex)
 	{
@@ -270,7 +270,7 @@ void UMassVATActorComponent::ApplyDataAssetToMaterials()
 
 		MID->SetTextureParameterValueByInfo(MassVAT::LayerParameter(MassVAT::BonePositionTexture, MaterialLayerIndex), VATDataAsset->GetBonePositionTexture());
 		MID->SetTextureParameterValueByInfo(MassVAT::LayerParameter(MassVAT::BoneRotationTexture, MaterialLayerIndex), VATDataAsset->GetBoneRotationTexture());
-		MID->SetTextureParameterValueByInfo(MassVAT::LayerParameter(MassVAT::BoneWeightsTexture, MaterialLayerIndex), VATDataAsset->GetBoneWeightTexture());
+		MID->SetTextureParameterValueByInfo(MassVAT::LayerParameter(MassVAT::BoneWeightTexture, MaterialLayerIndex), VATDataAsset->GetBoneWeightTexture());
 		MID->SetScalarParameterValueByInfo(MassVAT::LayerParameter(MassVAT::NumFrames, MaterialLayerIndex), static_cast<float>(VATDataAsset->NumFrames));
 		MID->SetScalarParameterValueByInfo(MassVAT::LayerParameter(MassVAT::SampleRate, MaterialLayerIndex), VATDataAsset->SampleRate);
 		MID->SetScalarParameterValueByInfo(MassVAT::LayerParameter(MassVAT::NumBones, MaterialLayerIndex), static_cast<float>(VATDataAsset->NumBones));
