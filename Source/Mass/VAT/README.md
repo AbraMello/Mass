@@ -1,30 +1,19 @@
-# Mass VAT — AnimToTexture Bone Animation
+# Actor-based Mass Bone VAT playback
 
-Isolated C++ playback bridge for the project's existing Unreal Engine AnimToTexture **Bone** bake.
+This runtime bridge uses the existing AnimToTexture Bone Data Asset and its baked static mesh and textures.
 
-## Source
+## Automatic integration
 
-- `MassVATPlaybackLibrary.h/.cpp`: Blueprint-callable C++ helpers that wrap Epic's AnimToTexture instance playback API.
+The Mass actor-sync processor attaches MassVATActorComponent to each spawned Actor representation and assigns the project's existing data asset at /Game/Mass/VAT_Test/DA_SKM_Quinn_Simple.
 
-## Capabilities
+The component reuses the Actor's first StaticMeshComponent and sets it to the Data Asset's baked static mesh. If none exists, it creates one. It binds Bone Position, Bone Rotation, and Bone Weight textures plus frame and bone metadata to each material slot.
 
-- Build `FAnimToTextureAutoPlayData` from a selected animation index in the existing AnimToTexture Data Asset.
-- Initialize an ISM/HISM component with AnimToTexture per-instance custom data.
-- Batch-update transforms and per-instance animation data.
-- Change one instance's animation without rebuilding the component.
-- No Blueprint Tick or Dynamic Material Instance per enemy; the AnimToTexture material evaluates bone deformation on the GPU.
+## Playback
 
-## Setup
+When Auto Play is enabled in the baked AnimToTexture Data Asset/material, the material evaluates animation using Engine Time and the component does not tick. If Auto Play is disabled, a CPU Frame parameter fallback is used for testing; this is not the recommended 10k-enemy path.
 
-1. Enable the **AnimToTexture** plugin.
-2. Keep the existing Bone-mode Data Asset, baked static mesh, and textures.
-3. Assign the plugin's Bone Animation-compatible material to the ISM/HISM component.
-4. Call `BuildAutoPlayData` for the desired animation index.
-5. Supply one `FAnimToTextureAutoPlayData` for each transform to `InitializeInstances`.
-6. Use `SetInstanceAnimation` or `BatchUpdateInstances` when changing playback later.
+## Material requirement
 
-## Mass integration boundary
+The baked static mesh must have the AnimToTexture Bone Animation material assigned. C++ binds the textures and metadata but cannot create the shader deformation graph from texture files alone.
 
-These helpers operate on `UInstancedStaticMeshComponent` / HISM instances. They are the playback bridge, not a replacement for Mass Representation's ISM ownership. The Mass representation code must call the batch helper where it owns and builds the instance list. Do not create a second ISM beside Mass's representation component and expect Mass to render it.
-
-The AnimToTexture module dependency is added to `Mass.Build.cs`. Compilation requires the AnimToTexture plugin to be enabled.
+The existing ISM/HISM playback helper remains available separately in MassVATPlaybackLibrary.
