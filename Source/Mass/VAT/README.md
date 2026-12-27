@@ -51,6 +51,3 @@ If the script reports an error, stop there and send the full Output Log error. D
 
 This controller is for the existing High Representation actor. It updates a material frame on that actor each tick. It is not intended to create or tick one Actor per enemy in the full 10k horde. The separate `MassVATPlaybackLibrary` provides the AnimToTexture per-instance playback-data helpers for an instanced-mesh path.
 
-## Material generator experiment
-
-`CreateMassVATMaterial.py` is an editor-side experiment for creating a base material and instance from `ML_BoneAnimation_Mod`. It has not been verified in the user's UE 5.9 editor. It is not required if the baked static mesh already has a working Bone VAT material assigned.
