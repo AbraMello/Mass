@@ -51,6 +51,8 @@ layer_stack.set_editor_property("blends", [])
 # MaterialLayersFunctionsEditorOnlyData struct, not the runtime data.
 editor_only = unreal.MaterialLayersFunctionsEditorOnlyData()
 editor_only.set_editor_property("layer_states", [True])
+# UE 5.9 requires one editor-only layer name for every runtime layer.
+editor_only.set_editor_property("layer_names", ["BoneAnimation_Mod"])
 layer_stack.set_editor_property("editor_only", editor_only)
 
 layers_expr = unreal.MaterialEditingLibrary.create_material_expression(
