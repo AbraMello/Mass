@@ -10,7 +10,10 @@ class UAnimToTextureDataAsset;
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 
-/** Runtime Bone VAT playback for the existing Actor representation. */
+/**
+ * Runtime Bone VAT playback for the existing Mass Actor representation.
+ * Animation names are taken directly from the Anim Sequences configured in the Data Asset.
+ */
 UCLASS(ClassGroup=(Mass), meta=(BlueprintSpawnableComponent))
 class MASS_API UMassVATActorComponent : public UActorComponent
 {
@@ -35,8 +38,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mass|VAT", meta=(ClampMin="0"))
 	int32 MaterialLayerIndex = 0;
 
+	/** Name of the animation to play when this component starts. Leave None to use the Data Asset's Animation Index. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mass|VAT")
+	FName StartupAnimation = NAME_None;
+
 	UFUNCTION(BlueprintCallable, Category="Mass|VAT")
 	bool InitializeVAT();
+
+	/** Plays an animation by the name of its source Anim Sequence (for example Idle, Walk, Attack). */
+	UFUNCTION(BlueprintCallable, Category="Mass|VAT", meta=(DisplayName="Play VAT Animation"))
+	bool PlayAnimation(FName AnimationName, bool bShouldLoop = true, float InPlayRate = 1.0f);
+
+	/** Plays an animation by its index in the Data Asset's Anim Sequences list. */
+	UFUNCTION(BlueprintCallable, Category="Mass|VAT", meta=(DisplayName="Play VAT Animation By Index"))
+	bool PlayAnimationByIndex(int32 AnimationIndex, bool bShouldLoop = true, float InPlayRate = 1.0f);
+
+	/** Returns the names of all enabled Anim Sequences in the Data Asset. */
+	UFUNCTION(BlueprintPure, Category="Mass|VAT")
+	TArray<FName> GetAvailableAnimations() const;
 
 protected:
 	virtual void BeginPlay() override;
@@ -48,10 +67,14 @@ private:
 
 	int32 AnimationStartFrame = 0;
 	int32 AnimationEndFrame = 0;
+	int32 CurrentAnimationIndex = INDEX_NONE;
+	int32 PreviousLoopingAnimationIndex = INDEX_NONE;
 	float PlaybackTime = 0.0f;
-	bool bNeedsCPUFrameDrive = false;
+	float PreviousLoopingPlayRate = 1.0f;
+	bool bAnimationFinished = false;
 
 	bool ResolveTargetMesh();
 	void ApplyDataAssetToMaterials();
+	void SetAnimationFrameRange();
 	void UpdateFrame(float DeltaTime);
 };
