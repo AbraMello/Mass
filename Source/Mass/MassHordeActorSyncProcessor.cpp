@@ -5,6 +5,49 @@
 #include "MassActorSubsystem.h"
 #include "MassCommonFragments.h"
 #include "MassExecutionContext.h"
+#include "VAT/MassVATActorComponent.h"
+#include "AnimToTextureDataAsset.h"
+#include "Components/ActorComponent.h"
+
+namespace
+{
+	UAnimToTextureDataAsset* GetHordeVATDataAsset()
+	{
+		static TWeakObjectPtr<UAnimToTextureDataAsset> CachedAsset;
+		if (!CachedAsset.IsValid())
+		{
+			CachedAsset = LoadObject<UAnimToTextureDataAsset>(
+				nullptr,
+				TEXT("/Game/Mass/VAT_Test/DA_SKM_Quinn_Simple.DA_SKM_Quinn_Simple"));
+		}
+		return CachedAsset.Get();
+	}
+
+	void EnsureHordeVATComponent(AActor* Actor)
+	{
+		if (!IsValid(Actor) || Actor->FindComponentByClass<UMassVATActorComponent>())
+		{
+			return;
+		}
+
+		UAnimToTextureDataAsset* DataAsset = GetHordeVATDataAsset();
+		if (!IsValid(DataAsset))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Mass VAT: could not load /Game/Mass/VAT_Test/DA_SKM_Quinn_Simple"));
+			return;
+		}
+
+		UMassVATActorComponent* VATComponent = NewObject<UMassVATActorComponent>(Actor, TEXT("MassVATActorComponent"));
+		if (!VATComponent)
+		{
+			return;
+		}
+
+		VATComponent->VATDataAsset = DataAsset;
+		Actor->AddInstanceComponent(VATComponent);
+		VATComponent->RegisterComponent();
+	}
+}
 
 UMassHordeActorSyncProcessor::UMassHordeActorSyncProcessor()
 	: EntityQuery(*this)
@@ -35,6 +78,8 @@ void UMassHordeActorSyncProcessor::Execute(FMassEntityManager& EntityManager, FM
 			{
 				continue;
 			}
+
+			EnsureHordeVATComponent(Actor);
 
 			// Mass is authoritative. Teleport-style sync bypasses capsule collision
 			// so a visual Character cannot be left behind by its collision shape.
