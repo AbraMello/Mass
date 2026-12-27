@@ -22,6 +22,11 @@ namespace MassVAT
 	static const FName BonePositionTexture(TEXT("BonePositionTexture"));
 	static const FName BoneRotationTexture(TEXT("BoneRotationTexture"));
 	static const FName BoneWeightsTexture(TEXT("BoneWeightsTexture"));
+
+	static FMaterialParameterInfo LayerParameter(const FName& Name, const int32 LayerIndex)
+	{
+		return FMaterialParameterInfo(Name, EMaterialParameterAssociation::LayerParameter, LayerIndex);
+	}
 }
 
 UMassVATActorComponent::UMassVATActorComponent()
@@ -138,20 +143,20 @@ void UMassVATActorComponent::ApplyDataAssetToMaterials()
 			continue;
 		}
 
-		MID->SetTextureParameterValue(MassVAT::BonePositionTexture, VATDataAsset->GetBonePositionTexture());
-		MID->SetTextureParameterValue(MassVAT::BoneRotationTexture, VATDataAsset->GetBoneRotationTexture());
-		MID->SetTextureParameterValue(MassVAT::BoneWeightsTexture, VATDataAsset->GetBoneWeightTexture());
-		MID->SetScalarParameterValue(MassVAT::NumFrames, static_cast<float>(VATDataAsset->NumFrames));
-		MID->SetScalarParameterValue(MassVAT::SampleRate, VATDataAsset->SampleRate);
-		MID->SetScalarParameterValue(MassVAT::NumBones, static_cast<float>(VATDataAsset->NumBones));
-		MID->SetScalarParameterValue(MassVAT::RowsPerFrame, static_cast<float>(VATDataAsset->BoneRowsPerFrame));
-		MID->SetScalarParameterValue(MassVAT::BoneWeightRowsPerFrame, static_cast<float>(VATDataAsset->BoneWeightRowsPerFrame));
-		MID->SetVectorParameterValue(MassVAT::MinBBox, FLinearColor(
+		MID->SetTextureParameterValue(MassVAT::LayerParameter(MassVAT::BonePositionTexture, MaterialLayerIndex), VATDataAsset->GetBonePositionTexture());
+		MID->SetTextureParameterValue(MassVAT::LayerParameter(MassVAT::BoneRotationTexture, MaterialLayerIndex), VATDataAsset->GetBoneRotationTexture());
+		MID->SetTextureParameterValue(MassVAT::LayerParameter(MassVAT::BoneWeightsTexture, MaterialLayerIndex), VATDataAsset->GetBoneWeightTexture());
+		MID->SetScalarParameterValue(MassVAT::LayerParameter(MassVAT::NumFrames, MaterialLayerIndex), static_cast<float>(VATDataAsset->NumFrames));
+		MID->SetScalarParameterValue(MassVAT::LayerParameter(MassVAT::SampleRate, MaterialLayerIndex), VATDataAsset->SampleRate);
+		MID->SetScalarParameterValue(MassVAT::LayerParameter(MassVAT::NumBones, MaterialLayerIndex), static_cast<float>(VATDataAsset->NumBones));
+		MID->SetScalarParameterValue(MassVAT::LayerParameter(MassVAT::RowsPerFrame, MaterialLayerIndex), static_cast<float>(VATDataAsset->BoneRowsPerFrame));
+		MID->SetScalarParameterValue(MassVAT::LayerParameter(MassVAT::BoneWeightRowsPerFrame, MaterialLayerIndex), static_cast<float>(VATDataAsset->BoneWeightRowsPerFrame));
+		MID->SetVectorParameterValue(MassVAT::LayerParameter(MassVAT::MinBBox, MaterialLayerIndex), FLinearColor(
 			VATDataAsset->BoneMinBBox.X, VATDataAsset->BoneMinBBox.Y, VATDataAsset->BoneMinBBox.Z, 0.0f));
-		MID->SetVectorParameterValue(MassVAT::SizeBBox, FLinearColor(
+		MID->SetVectorParameterValue(MassVAT::LayerParameter(MassVAT::SizeBBox, MaterialLayerIndex), FLinearColor(
 			VATDataAsset->BoneSizeBBox.X, VATDataAsset->BoneSizeBBox.Y, VATDataAsset->BoneSizeBBox.Z, 0.0f));
-		MID->SetScalarParameterValue(MassVAT::StartFrame, static_cast<float>(AnimationStartFrame));
-		MID->SetScalarParameterValue(MassVAT::EndFrame, static_cast<float>(AnimationEndFrame));
+		MID->SetScalarParameterValue(MassVAT::LayerParameter(MassVAT::StartFrame, MaterialLayerIndex), static_cast<float>(AnimationStartFrame));
+		MID->SetScalarParameterValue(MassVAT::LayerParameter(MassVAT::EndFrame, MaterialLayerIndex), static_cast<float>(AnimationEndFrame));
 		VATMaterials.Add(MID);
 	}
 
@@ -187,7 +192,7 @@ void UMassVATActorComponent::UpdateFrame(const float DeltaTime)
 	{
 		if (IsValid(MID))
 		{
-			MID->SetScalarParameterValue(MassVAT::Frame, CurrentFrame);
+			MID->SetScalarParameterValue(MassVAT::LayerParameter(MassVAT::Frame, MaterialLayerIndex), CurrentFrame);
 		}
 	}
 }
