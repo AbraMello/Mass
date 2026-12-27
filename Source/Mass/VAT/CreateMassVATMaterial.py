@@ -46,7 +46,15 @@ material.set_editor_property("use_material_attributes", True)
 layer_stack = unreal.MaterialLayersFunctions()
 layer_stack.set_editor_property("layers", [layer])
 layer_stack.set_editor_property("blends", [None])
-layer_stack.set_editor_property("layer_states", [True])
+
+# UE versions expose the editor-only layer state either directly on the
+# struct or through its editor_only member. Support both layouts.
+try:
+    layer_stack.set_editor_property("layer_states", [True])
+except Exception:
+    editor_only = layer_stack.get_editor_property("editor_only")
+    editor_only.set_editor_property("layer_states", [True])
+    layer_stack.set_editor_property("editor_only", editor_only)
 
 layers_expr = unreal.MaterialEditingLibrary.create_material_expression(
     material, unreal.MaterialExpressionMaterialAttributeLayers, -400, 0)
@@ -90,4 +98,5 @@ unreal.log_warning("[Mass VAT Material] Created and assigned " + INSTANCE_PATH)
 unreal.log_warning("[Mass VAT Material] Base Material: " + MATERIAL_PATH)
 unreal.log_warning("[Mass VAT Material] Layer: " + LAYER_PATH)
 unreal.log_warning("[Mass VAT Material] Baked mesh: " + static_mesh.get_path_name())
-unreal.log_warning("[Mass VAT Material] Reopen the baked mesh and verify its material slot uses MI_MassVAT_Bone.")
+unreal.log_warning("[Mass VAT Material] The Mass VAT component now explicitly uses this material at runtime.")
+unreal.log_warning("[Mass VAT Material] Original MI_Quinn_01 and M_Mannequin were not modified.")
