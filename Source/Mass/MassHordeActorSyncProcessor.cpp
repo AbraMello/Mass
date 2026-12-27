@@ -25,8 +25,19 @@ namespace
 
 	void EnsureHordeVATComponent(AActor* Actor)
 	{
-		if (!IsValid(Actor) || Actor->FindComponentByClass<UMassVATActorComponent>())
+		static const FName VATAttachedTag(TEXT("MassVATAttached"));
+		if (!IsValid(Actor) || Actor->Tags.Contains(VATAttachedTag))
 		{
+			return;
+		}
+
+		if (UMassVATActorComponent* Existing = Actor->FindComponentByClass<UMassVATActorComponent>())
+		{
+			if (!Existing->VATDataAsset)
+			{
+				Existing->VATDataAsset = GetHordeVATDataAsset();
+			}
+			Actor->Tags.AddUnique(VATAttachedTag);
 			return;
 		}
 
@@ -45,6 +56,7 @@ namespace
 
 		VATComponent->VATDataAsset = DataAsset;
 		Actor->AddInstanceComponent(VATComponent);
+		Actor->Tags.AddUnique(VATAttachedTag);
 		VATComponent->RegisterComponent();
 	}
 }
