@@ -48,6 +48,10 @@
 		{
 			"Name": "MassAI",
 			"Enabled": true
+		},
+		{
+			"Name": "AnimToTexturePlus",
+			"Enabled": false
 		}
 	]
 }
