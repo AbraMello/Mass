@@ -84,7 +84,18 @@ bool UMassVATActorComponent::ResolveTargetMesh()
 
 bool UMassVATActorComponent::InitializeVAT()
 {
-	if (!IsValid(VATDataAsset) || !ResolveTargetMesh())
+	if (!IsValid(VATDataAsset))
+	{
+		return false;
+	}
+
+	// The Data Asset stores these as soft references; resolve them explicitly at runtime.
+	VATDataAsset->StaticMesh.LoadSynchronous();
+	VATDataAsset->BonePositionTexture.LoadSynchronous();
+	VATDataAsset->BoneRotationTexture.LoadSynchronous();
+	VATDataAsset->BoneWeightTexture.LoadSynchronous();
+
+	if (!ResolveTargetMesh())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Mass VAT: missing Data Asset or target static mesh on %s"), *GetNameSafe(GetOwner()));
 		return false;
