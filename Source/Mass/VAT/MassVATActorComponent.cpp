@@ -69,7 +69,7 @@ bool UMassVATActorComponent::ResolveTargetMesh()
 		TargetMesh->RegisterComponent();
 	}
 
-	if (!TargetMesh->GetStaticMesh())
+	if (TargetMesh->GetStaticMesh() != VATDataAsset->GetStaticMesh())
 	{
 		TargetMesh->SetStaticMesh(VATDataAsset->GetStaticMesh());
 	}
