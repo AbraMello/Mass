@@ -22,7 +22,8 @@ public class Mass : ModuleRules
 			"MassRepresentation",
 			"MassLOD",
 			"MassActors",
-			"NavigationSystem"
+			"NavigationSystem",
+			"AnimToTexture"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
