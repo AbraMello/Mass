@@ -40,14 +40,13 @@ if not material:
     fail("Could not create base Material.")
 
 # Rebuild this generated material graph deterministically.
-material.get_editor_property("expressions")[:] = []
+unreal.MaterialEditingLibrary.delete_all_material_expressions(material)
 material.set_editor_property("use_material_attributes", True)
 
 layer_stack = unreal.MaterialLayersFunctions()
 layer_stack.set_editor_property("layers", [layer])
 layer_stack.set_editor_property("blends", [None])
 layer_stack.set_editor_property("layer_states", [True])
-layer_stack.set_editor_property("layer_names", [unreal.Text("Bone VAT")])
 
 layers_expr = unreal.MaterialEditingLibrary.create_material_expression(
     material, unreal.MaterialExpressionMaterialAttributeLayers, -400, 0)
@@ -78,7 +77,6 @@ unreal.MaterialEditingLibrary.update_material_instance(instance)
 unreal.EditorAssetLibrary.save_loaded_asset(instance)
 
 # Apply the generated VAT material to every slot on the baked static mesh.
-slot_count = static_mesh.get_num_sections(0)
 material_count = len(static_mesh.get_editor_property("static_materials"))
 if material_count <= 0:
     fail("The baked static mesh has no material slots to assign.")
