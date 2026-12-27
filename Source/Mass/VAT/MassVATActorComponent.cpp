@@ -3,6 +3,7 @@
 #include "MassVATActorComponent.h"
 
 #include "AnimToTextureDataAsset.h"
+#include "Animation/AnimSequence.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -89,7 +90,6 @@ bool UMassVATActorComponent::InitializeVAT()
 		return false;
 	}
 
-	// The Data Asset stores these as soft references; resolve them explicitly at runtime.
 	VATDataAsset->StaticMesh.LoadSynchronous();
 	VATDataAsset->BonePositionTexture.LoadSynchronous();
 	VATDataAsset->BoneRotationTexture.LoadSynchronous();
@@ -109,27 +109,111 @@ bool UMassVATActorComponent::InitializeVAT()
 		return false;
 	}
 
-	const int32 AnimIndex = VATDataAsset->AnimationIndex;
-	if (!VATDataAsset->Animations.IsValidIndex(AnimIndex))
+	ApplyDataAssetToMaterials();
+	if (VATMaterials.IsEmpty())
 	{
-		UE_LOG(LogTemp, Error, TEXT("Mass VAT: Data Asset %s contains no baked animation at index %d"), *GetNameSafe(VATDataAsset), AnimIndex);
 		return false;
 	}
 
-	AnimationStartFrame = VATDataAsset->Animations[AnimIndex].StartFrame;
-	AnimationEndFrame = VATDataAsset->Animations[AnimIndex].EndFrame;
-	PlaybackTime = 0.0f;
-	ApplyDataAssetToMaterials();
+	const bool bStarted = !StartupAnimation.IsNone()
+		? PlayAnimation(StartupAnimation, bLoop, PlayRate)
+		: PlayAnimationByIndex(VATDataAsset->AnimationIndex, bLoop, PlayRate);
 
-	bNeedsCPUFrameDrive = !VATDataAsset->bAutoPlay;
-	SetComponentTickEnabled(bNeedsCPUFrameDrive);
-	if (bNeedsCPUFrameDrive)
+	if (!bStarted)
 	{
-		UpdateFrame(0.0f);
-		UE_LOG(LogTemp, Warning, TEXT("Mass VAT: %s has Auto Play disabled; using per-Actor Frame updates. Enable Auto Play in the AnimToTexture Data Asset and rebake for crowd-scale playback."), *GetNameSafe(VATDataAsset));
+		UE_LOG(LogTemp, Error, TEXT("Mass VAT: could not start an animation on %s. Check the Data Asset Anim Sequences and material layer."), *GetNameSafe(GetOwner()));
+	}
+	return bStarted;
+}
+
+TArray<FName> UMassVATActorComponent::GetAvailableAnimations() const
+{
+	TArray<FName> Names;
+	if (!IsValid(VATDataAsset))
+	{
+		return Names;
 	}
 
-	return VATMaterials.Num() > 0;
+	for (const FAnimToTextureAnimSequenceInfo& SequenceInfo : VATDataAsset->AnimSequences)
+	{
+		if (SequenceInfo.bEnabled && IsValid(SequenceInfo.AnimSequence))
+		{
+			Names.Add(SequenceInfo.AnimSequence->GetFName());
+		}
+	}
+	return Names;
+}
+
+bool UMassVATActorComponent::PlayAnimation(const FName AnimationName, const bool bShouldLoop, const float InPlayRate)
+{
+	if (!IsValid(VATDataAsset) || AnimationName.IsNone())
+	{
+		return false;
+	}
+
+	for (int32 Index = 0; Index < VATDataAsset->AnimSequences.Num(); ++Index)
+	{
+		const FAnimToTextureAnimSequenceInfo& SequenceInfo = VATDataAsset->AnimSequences[Index];
+		if (SequenceInfo.bEnabled && IsValid(SequenceInfo.AnimSequence) &&
+			SequenceInfo.AnimSequence->GetFName() == AnimationName)
+		{
+			return PlayAnimationByIndex(Index, bShouldLoop, InPlayRate);
+		}
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("Mass VAT: animation '%s' was not found in Data Asset %s"), *AnimationName.ToString(), *GetNameSafe(VATDataAsset));
+	return false;
+}
+
+bool UMassVATActorComponent::PlayAnimationByIndex(const int32 AnimationIndex, const bool bShouldLoop, const float InPlayRate)
+{
+	if (!IsValid(VATDataAsset) || !VATDataAsset->AnimSequences.IsValidIndex(AnimationIndex) ||
+		!VATDataAsset->Animations.IsValidIndex(AnimationIndex))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Mass VAT: invalid animation index %d on %s"), AnimationIndex, *GetNameSafe(VATDataAsset));
+		return false;
+	}
+
+	const FAnimToTextureAnimSequenceInfo& SequenceInfo = VATDataAsset->AnimSequences[AnimationIndex];
+	if (!SequenceInfo.bEnabled || !IsValid(SequenceInfo.AnimSequence))
+	{
+		return false;
+	}
+
+	if (CurrentAnimationIndex != INDEX_NONE && bLoop)
+	{
+		PreviousLoopingAnimationIndex = CurrentAnimationIndex;
+		PreviousLoopingPlayRate = PlayRate;
+	}
+
+	CurrentAnimationIndex = AnimationIndex;
+	AnimationStartFrame = VATDataAsset->Animations[AnimationIndex].StartFrame;
+	AnimationEndFrame = VATDataAsset->Animations[AnimationIndex].EndFrame;
+	if (AnimationEndFrame < AnimationStartFrame)
+	{
+		return false;
+	}
+
+	bLoop = bShouldLoop;
+	PlayRate = FMath::Max(0.01f, InPlayRate);
+	PlaybackTime = 0.0f;
+	bAnimationFinished = false;
+	SetAnimationFrameRange();
+	UpdateFrame(0.0f);
+	SetComponentTickEnabled(true);
+	return true;
+}
+
+void UMassVATActorComponent::SetAnimationFrameRange()
+{
+	for (UMaterialInstanceDynamic* MID : VATMaterials)
+	{
+		if (IsValid(MID))
+		{
+			MID->SetScalarParameterValueByInfo(MassVAT::LayerParameter(MassVAT::StartFrame, MaterialLayerIndex), static_cast<float>(AnimationStartFrame));
+			MID->SetScalarParameterValueByInfo(MassVAT::LayerParameter(MassVAT::EndFrame, MaterialLayerIndex), static_cast<float>(AnimationEndFrame));
+		}
+	}
 }
 
 void UMassVATActorComponent::ApplyDataAssetToMaterials()
@@ -166,8 +250,6 @@ void UMassVATActorComponent::ApplyDataAssetToMaterials()
 			VATDataAsset->BoneMinBBox.X, VATDataAsset->BoneMinBBox.Y, VATDataAsset->BoneMinBBox.Z, 0.0f));
 		MID->SetVectorParameterValueByInfo(MassVAT::LayerParameter(MassVAT::SizeBBox, MaterialLayerIndex), FLinearColor(
 			VATDataAsset->BoneSizeBBox.X, VATDataAsset->BoneSizeBBox.Y, VATDataAsset->BoneSizeBBox.Z, 0.0f));
-		MID->SetScalarParameterValueByInfo(MassVAT::LayerParameter(MassVAT::StartFrame, MaterialLayerIndex), static_cast<float>(AnimationStartFrame));
-		MID->SetScalarParameterValueByInfo(MassVAT::LayerParameter(MassVAT::EndFrame, MaterialLayerIndex), static_cast<float>(AnimationEndFrame));
 		VATMaterials.Add(MID);
 	}
 
@@ -188,17 +270,47 @@ void UMassVATActorComponent::TickComponent(
 
 void UMassVATActorComponent::UpdateFrame(const float DeltaTime)
 {
-	if (VATMaterials.IsEmpty() || !IsValid(VATDataAsset) || AnimationEndFrame < AnimationStartFrame)
+	if (VATMaterials.IsEmpty() || !IsValid(VATDataAsset) ||
+		CurrentAnimationIndex == INDEX_NONE || AnimationEndFrame < AnimationStartFrame ||
+		bAnimationFinished)
 	{
 		return;
 	}
 
 	PlaybackTime += DeltaTime * FMath::Max(0.01f, PlayRate);
 	const float FrameCount = static_cast<float>(AnimationEndFrame - AnimationStartFrame + 1);
-	float FrameOffset = PlaybackTime * FMath::Max(1.0f, VATDataAsset->SampleRate);
-	FrameOffset = bLoop ? FMath::Fmod(FrameOffset, FrameCount) : FMath::Min(FrameOffset, FrameCount - 1.0f);
+	const float FrameOffset = PlaybackTime * FMath::Max(1.0f, VATDataAsset->SampleRate);
 
-	const float CurrentFrame = static_cast<float>(AnimationStartFrame) + FrameOffset;
+	if (bLoop)
+	{
+		const float LoopOffset = FMath::Fmod(FrameOffset, FrameCount);
+		const float CurrentFrame = static_cast<float>(AnimationStartFrame) + LoopOffset;
+		for (UMaterialInstanceDynamic* MID : VATMaterials)
+		{
+			if (IsValid(MID))
+			{
+				MID->SetScalarParameterValueByInfo(MassVAT::LayerParameter(MassVAT::Frame, MaterialLayerIndex), CurrentFrame);
+			}
+		}
+		return;
+	}
+
+	if (FrameOffset >= FrameCount - 1.0f)
+	{
+		const int32 FinishedAnimation = CurrentAnimationIndex;
+		bAnimationFinished = true;
+
+		if (PreviousLoopingAnimationIndex != INDEX_NONE && PreviousLoopingAnimationIndex != FinishedAnimation)
+		{
+			const int32 ReturnIndex = PreviousLoopingAnimationIndex;
+			const float ReturnRate = PreviousLoopingPlayRate;
+			PreviousLoopingAnimationIndex = INDEX_NONE;
+			PlayAnimationByIndex(ReturnIndex, true, ReturnRate);
+			return;
+		}
+	}
+
+	const float CurrentFrame = static_cast<float>(AnimationStartFrame) + FMath::Min(FrameOffset, FrameCount - 1.0f);
 	for (UMaterialInstanceDynamic* MID : VATMaterials)
 	{
 		if (IsValid(MID))
