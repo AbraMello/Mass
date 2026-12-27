@@ -167,15 +167,15 @@ bool UMassVATActorComponent::PlayAnimation(const FName AnimationName, const bool
 
 bool UMassVATActorComponent::PlayAnimationByIndex(const int32 AnimationIndex, const bool bShouldLoop, const float InPlayRate)
 {
-	if (!IsValid(VATDataAsset) || !VATDataAsset->AnimSequences.IsValidIndex(AnimationIndex) ||
-		!VATDataAsset->Animations.IsValidIndex(AnimationIndex))
+	if (!IsValid(VATDataAsset) || !VATDataAsset->AnimSequences.IsValidIndex(AnimationIndex))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Mass VAT: invalid animation index %d on %s"), AnimationIndex, *GetNameSafe(VATDataAsset));
 		return false;
 	}
 
 	const FAnimToTextureAnimSequenceInfo& SequenceInfo = VATDataAsset->AnimSequences[AnimationIndex];
-	if (!SequenceInfo.bEnabled || !IsValid(SequenceInfo.AnimSequence))
+	if (!SequenceInfo.bEnabled || !IsValid(SequenceInfo.AnimSequence) ||
+		!GetAnimationFrameRange(AnimationIndex, AnimationStartFrame, AnimationEndFrame))
 	{
 		return false;
 	}
@@ -187,12 +187,6 @@ bool UMassVATActorComponent::PlayAnimationByIndex(const int32 AnimationIndex, co
 	}
 
 	CurrentAnimationIndex = AnimationIndex;
-	AnimationStartFrame = VATDataAsset->Animations[AnimationIndex].StartFrame;
-	AnimationEndFrame = VATDataAsset->Animations[AnimationIndex].EndFrame;
-	if (AnimationEndFrame < AnimationStartFrame)
-	{
-		return false;
-	}
 
 	bLoop = bShouldLoop;
 	PlayRate = FMath::Max(0.01f, InPlayRate);
@@ -202,6 +196,34 @@ bool UMassVATActorComponent::PlayAnimationByIndex(const int32 AnimationIndex, co
 	UpdateFrame(0.0f);
 	SetComponentTickEnabled(true);
 	return true;
+}
+
+bool UMassVATActorComponent::GetAnimationFrameRange(const int32 SequenceIndex, int32& OutStartFrame, int32& OutEndFrame) const
+{
+	if (!IsValid(VATDataAsset) || !VATDataAsset->AnimSequences.IsValidIndex(SequenceIndex))
+	{
+		return false;
+	}
+
+	// The baked Animations array contains enabled sequences only, so translate
+	// the source Anim Sequences index to its compact baked-array index.
+	int32 BakedAnimationIndex = INDEX_NONE;
+	for (int32 Index = 0; Index <= SequenceIndex; ++Index)
+	{
+		if (VATDataAsset->AnimSequences[Index].bEnabled)
+		{
+			++BakedAnimationIndex;
+		}
+	}
+
+	if (!VATDataAsset->Animations.IsValidIndex(BakedAnimationIndex))
+	{
+		return false;
+	}
+
+	OutStartFrame = VATDataAsset->Animations[BakedAnimationIndex].StartFrame;
+	OutEndFrame = VATDataAsset->Animations[BakedAnimationIndex].EndFrame;
+	return OutEndFrame >= OutStartFrame;
 }
 
 void UMassVATActorComponent::SetAnimationFrameRange()
