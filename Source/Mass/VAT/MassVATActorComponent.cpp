@@ -187,6 +187,8 @@ bool UMassVATActorComponent::PlayAnimationByIndex(const int32 AnimationIndex, co
 	}
 
 	CurrentAnimationIndex = AnimationIndex;
+	CurrentAnimationName = SequenceInfo.AnimSequence->GetFName();
+	bIsOneShotPlayback = !bShouldLoop;
 
 	bLoop = bShouldLoop;
 	PlayRate = FMath::Max(0.01f, InPlayRate);
