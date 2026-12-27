@@ -47,14 +47,11 @@ layer_stack = unreal.MaterialLayersFunctions()
 layer_stack.set_editor_property("layers", [layer])
 layer_stack.set_editor_property("blends", [None])
 
-# UE versions expose the editor-only layer state either directly on the
-# struct or through its editor_only member. Support both layouts.
-try:
-    layer_stack.set_editor_property("layer_states", [True])
-except Exception:
-    editor_only = layer_stack.get_editor_property("editor_only")
-    editor_only.set_editor_property("layer_states", [True])
-    layer_stack.set_editor_property("editor_only", editor_only)
+# In UE 5.9, layer_states belongs to the nested
+# MaterialLayersFunctionsEditorOnlyData struct, not the runtime data.
+editor_only = unreal.MaterialLayersFunctionsEditorOnlyData()
+editor_only.set_editor_property("layer_states", [True])
+layer_stack.set_editor_property("editor_only", editor_only)
 
 layers_expr = unreal.MaterialEditingLibrary.create_material_expression(
     material, unreal.MaterialExpressionMaterialAttributeLayers, -400, 0)
