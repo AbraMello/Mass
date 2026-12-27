@@ -287,7 +287,39 @@ void UMassVATActorComponent::TickComponent(
 	FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	UpdateMovementAnimation(DeltaTime);
 	UpdateFrame(DeltaTime);
+}
+
+void UMassVATActorComponent::UpdateMovementAnimation(const float DeltaTime)
+{
+	if (!bAutoSelectMovementAnimations || bIsOneShotPlayback || DeltaTime <= SMALL_NUMBER)
+	{
+		return;
+	}
+
+	AActor* Owner = GetOwner();
+	if (!IsValid(Owner))
+	{
+		return;
+	}
+
+	const FVector CurrentLocation = Owner->GetActorLocation();
+	if (!bHasPreviousOwnerLocation)
+	{
+		PreviousOwnerLocation = CurrentLocation;
+		bHasPreviousOwnerLocation = true;
+		return;
+	}
+
+	const float Speed = FVector::Dist(CurrentLocation, PreviousOwnerLocation) / DeltaTime;
+	PreviousOwnerLocation = CurrentLocation;
+
+	const FName DesiredAnimation = Speed > MovementSpeedThreshold ? WalkAnimationName : IdleAnimationName;
+	if (!DesiredAnimation.IsNone() && DesiredAnimation != CurrentAnimationName)
+	{
+		PlayAnimation(DesiredAnimation, true, PlayRate);
+	}
 }
 
 void UMassVATActorComponent::UpdateFrame(const float DeltaTime)
@@ -322,6 +354,7 @@ void UMassVATActorComponent::UpdateFrame(const float DeltaTime)
 		const int32 FinishedAnimation = CurrentAnimationIndex;
 		bAnimationFinished = true;
 
+		bIsOneShotPlayback = false;
 		if (PreviousLoopingAnimationIndex != INDEX_NONE && PreviousLoopingAnimationIndex != FinishedAnimation)
 		{
 			const int32 ReturnIndex = PreviousLoopingAnimationIndex;
