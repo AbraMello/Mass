@@ -15,6 +15,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "AnimToTexture",
+			"Enabled": true
+		},
+		{
 			"Name": "MassGameplay",
 			"Enabled": true
 		},
