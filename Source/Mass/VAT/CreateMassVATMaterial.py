@@ -45,7 +45,7 @@ material.set_editor_property("use_material_attributes", True)
 
 layer_stack = unreal.MaterialLayersFunctions()
 layer_stack.set_editor_property("layers", [layer])
-layer_stack.set_editor_property("blends", [None])
+layer_stack.set_editor_property("blends", [])
 
 # In UE 5.9, layer_states belongs to the nested
 # MaterialLayersFunctionsEditorOnlyData struct, not the runtime data.
