@@ -17,7 +17,7 @@ namespace MassVAT
 	static const FName SampleRate(TEXT("SampleRate"));
 	static const FName NumBones(TEXT("NumBones"));
 	static const FName RowsPerFrame(TEXT("RowsPerFrame"));
-	static const FName BoneWeightRowsPerFrame(TEXT("BoneWeightRowsPerFrame"));
+	static const FName BoneWeightRowsPerFrame(TEXT("BoneWeightsRowsPerFrame"));
 	static const FName MinBBox(TEXT("MinBBox"));
 	static const FName SizeBBox(TEXT("SizeBBox"));
 	static const FName BonePositionTexture(TEXT("BonePositionTexture"));
@@ -248,15 +248,21 @@ void UMassVATActorComponent::ApplyDataAssetToMaterials()
 		return;
 	}
 
+	// This is a dedicated Bone VAT material built from ML_BoneAnimation_Mod.
+	// Never derive the VAT MID from the mannequin's ordinary material: that shader
+	// has no bone-texture deformation and will leave the mesh in its bind pose.
+	static const TCHAR* VATMaterialPath = TEXT("/Game/Mass/VertexAnimation/MI_MassVAT_Bone.MI_MassVAT_Bone");
+	UMaterialInterface* VATParentMaterial = LoadObject<UMaterialInterface>(nullptr, VATMaterialPath);
+	if (!IsValid(VATParentMaterial))
+	{
+		UE_LOG(LogTemp, Error, TEXT("Mass VAT: missing generated material %s. Run CreateMassVATMaterial.py in the UE editor first."), VATMaterialPath);
+		return;
+	}
+
 	for (int32 Slot = 0; Slot < TargetMesh->GetNumMaterials(); ++Slot)
 	{
-		UMaterialInterface* SourceMaterial = TargetMesh->GetMaterial(Slot);
-		if (!IsValid(SourceMaterial))
-		{
-			continue;
-		}
-
-		UMaterialInstanceDynamic* MID = TargetMesh->CreateDynamicMaterialInstance(Slot, SourceMaterial);
+		TargetMesh->SetMaterial(Slot, VATParentMaterial);
+		UMaterialInstanceDynamic* MID = TargetMesh->CreateDynamicMaterialInstance(Slot, VATParentMaterial);
 		if (!MID)
 		{
 			continue;
