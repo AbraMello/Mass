@@ -76,5 +76,6 @@ private:
 	bool ResolveTargetMesh();
 	void ApplyDataAssetToMaterials();
 	void SetAnimationFrameRange();
+	bool GetAnimationFrameRange(int32 SequenceIndex, int32& OutStartFrame, int32& OutEndFrame) const;
 	void UpdateFrame(float DeltaTime);
 };
