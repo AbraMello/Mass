@@ -52,9 +52,14 @@ layer_stack.set_editor_property("blends", [])
 editor_only = unreal.MaterialLayersFunctionsEditorOnlyData()
 # UE 5.9 validates these editor-only arrays against the runtime Layers array.
 # Keep exactly one entry in each array for the single Bone VAT layer.
-editor_only.set_editor_property("layer_names", ["BoneAnimation_Mod"])
+editor_only.set_editor_property("layer_names", [unreal.Text("BoneAnimation_Mod")])
 editor_only.set_editor_property("layer_states", [True])
 editor_only.set_editor_property("layer_guids", [unreal.GuidLibrary.new_guid()])
+editor_only.set_editor_property(
+    "layer_link_states",
+    [unreal.MaterialLayerLinkState.LINKED_TO_PARENT])
+editor_only.set_editor_property("restrict_to_blend_relatives", [False])
+editor_only.set_editor_property("restrict_to_layer_relatives", [False])
 layer_stack.set_editor_property("editor_only", editor_only)
 
 layers_expr = unreal.MaterialEditingLibrary.create_material_expression(
