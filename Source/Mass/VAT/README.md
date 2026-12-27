@@ -26,9 +26,26 @@ By default, the component automatically switches between `Idle` and `Walk` by me
 
 To trigger an attack, call `Play VAT Animation` with `Attack` and set looping to false. When it finishes, it automatically resumes the last looping animation (Idle or Walk). The component drives the material's Frame parameter itself, so the Data Asset's Auto Play setting is not used for this actor-based controller.
 
-## Material requirement
+## Material setup
 
-The baked static mesh must have the Bone VAT material layer/master material assigned. C++ binds the textures and parameters, but it cannot create the actual vertex deformation shader from texture files alone. The existing `ML_BoneAnimation_Mod` layer is intended to provide that deformation graph.
+The component uses the generated material asset:
+
+- `/Game/Mass/VertexAnimation/M_MassVAT_Bone`
+- `/Game/Mass/VertexAnimation/MI_MassVAT_Bone`
+
+The editor script builds the base material around the existing `ML_BoneAnimation_Mod` layer, creates the material instance, and assigns it to the baked static mesh. At runtime, the component explicitly replaces the preview mesh's ordinary material with this VAT material before creating its dynamic instance. The original `MI_Quinn_01` and `M_Mannequin` assets are not edited.
+
+Run the script once after pulling the branch and opening the project in UE 5.9:
+
+```text
+py "C:/Users/Abbs/Documents/Unreal Projects/Mass/Source/Mass/VAT/CreateMassVATMaterial.py"
+```
+
+Alternatively, use **Tools > Execute Python Script** and select `Source/Mass/VAT/CreateMassVATMaterial.py`.
+
+The script is safe to run again: it rebuilds only the generated `M_MassVAT_Bone` graph and `MI_MassVAT_Bone` instance, then saves the baked static mesh with the generated instance assigned. It does not modify the original mannequin material.
+
+If the script reports an error, stop there and send the full Output Log error. Do not manually replace materials.
 
 ## Important performance note
 
