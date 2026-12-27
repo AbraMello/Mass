@@ -1,31 +1,37 @@
 # Actor-based Mass Bone VAT playback
 
-This runtime bridge uses the existing AnimToTexture Bone Data Asset and its baked static mesh and textures.
+This is the runtime playback controller for the existing AnimToTexture Bone VAT Data Asset.
 
-## Automatic integration
+## Existing Mass integration
 
-The Mass actor-sync processor attaches MassVATActorComponent to each spawned Actor representation and assigns the project's existing data asset at /Game/Mass/VAT_Test/DA_SKM_Quinn_Simple.
+The Mass actor-sync processor automatically attaches `MassVATActorComponent` to the existing Actor representation and assigns:
 
-The component reuses the Actor's first StaticMeshComponent and sets it to the Data Asset's baked static mesh. If none exists, it creates one. It binds Bone Position, Bone Rotation, and Bone Weight textures plus frame and bone metadata to each material slot.
+`/Game/Mass/VAT_Test/DA_SKM_Quinn_Simple`
 
-## Playback
+It reuses the actor's StaticMeshComponent (or creates one if the preview actor has none), applies the baked static mesh, and binds the Bone Position, Bone Rotation, and Bone Weight textures and metadata to the material layer.
 
-When Auto Play is enabled in the baked AnimToTexture Data Asset/material, the material evaluates animation using Engine Time and the component does not tick. If Auto Play is disabled, a CPU Frame parameter fallback is used for testing; this is not the recommended 10k-enemy path.
+Keep `BP_VAT_Preview` as the High Representation in `DA_Horde_Enemy_Base`. No new spawner or actor is required.
+
+## Multiple animations
+
+Put every animation you want in the same AnimToTexture Data Asset's **Anim Sequences** list, enable each sequence, then bake the Data Asset. The controller reads the animation names from the source Anim Sequences and their baked frame ranges from the generated Animations array.
+
+The component exposes these Blueprint-callable functions:
+
+- `Play VAT Animation` — enter an animation name such as `Idle`, `Walk`, or `Attack`.
+- `Play VAT Animation By Index` — select an entry by its Anim Sequences index.
+- `Get Available Animations` — returns the enabled animation names.
+
+Use looping playback for Idle and Walk. Play Attack with looping disabled; when it finishes, it automatically resumes the last looping animation. The component drives the material's Frame parameter itself, so the Data Asset's Auto Play setting is not used for this actor-based controller.
 
 ## Material requirement
 
-The baked static mesh must have the AnimToTexture Bone Animation material assigned. C++ binds the textures and metadata but cannot create the shader deformation graph from texture files alone.
+The baked static mesh must have the Bone VAT material layer/master material assigned. C++ binds the textures and parameters, but it cannot create the actual vertex deformation shader from texture files alone. The existing `ML_BoneAnimation_Mod` layer is intended to provide that deformation graph.
 
-The existing ISM/HISM playback helper remains available separately in MassVATPlaybackLibrary.
+## Important performance note
 
-## Generate the project's Bone VAT master material
+This controller is for the existing High Representation actor. It updates a material frame on that actor each tick. It is not intended to create or tick one Actor per enemy in the full 10k horde. The separate `MassVATPlaybackLibrary` provides the AnimToTexture per-instance playback-data helpers for an instanced-mesh path.
 
-The project now includes `CreateMassVATMaterial.py`. It creates:
+## Material generator experiment
 
-- `/Game/Mass/VertexAnimation/M_MassVAT_Bone` — base material with a Material Attribute Layers stack using `ML_BoneAnimation_Mod`.
-- `/Game/Mass/VertexAnimation/MI_MassVAT_Bone` — material instance of that base material.
-- Assigns that material instance to every material slot on the baked static mesh referenced by `DA_SKM_Quinn_Simple`.
-
-After pulling the branch, restart the editor so the editor-only Python plugin is enabled. In Unreal, use **Tools > Execute Python Script** and select `Source/Mass/VAT/CreateMassVATMaterial.py` from the project folder. Check the Output Log for `[Mass VAT Material]` messages and any material compile errors.
-
-This generator creates the material assets inside the running UE editor; it does not create binary `.uasset` files on GitHub. The script has not yet been executed in the user's UE 5.9 editor, so the resulting material still needs an editor-side compile/test.
+`CreateMassVATMaterial.py` is an editor-side experiment for creating a base material and instance from `ML_BoneAnimation_Mod`. It has not been verified in the user's UE 5.9 editor. It is not required if the baked static mesh already has a working Bone VAT material assigned.
