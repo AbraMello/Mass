@@ -114,6 +114,7 @@ void UMassHordeChaseProcessor::ConfigureQueries(const TSharedRef<FMassEntityMana
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassHordeBehaviorFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassHordeVelocityFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassHordeVisualFacingFragment>(EMassFragmentAccess::ReadWrite);
 }
 
 void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -335,6 +336,8 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			ChunkContext.GetMutableFragmentView<FMassHordeBehaviorFragment>();
 		const TArrayView<FMassHordeVelocityFragment> Velocities =
 			ChunkContext.GetMutableFragmentView<FMassHordeVelocityFragment>();
+		const TArrayView<FMassHordeVisualFacingFragment> VisualFacings =
+			ChunkContext.GetMutableFragmentView<FMassHordeVisualFacingFragment>();
 		static_cast<void>(Velocities);
 
 		TArray<TPair<float, MassHordeRVO2::FAgent>> CandidateNeighbors;
@@ -393,21 +396,15 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				}
 			}
 
-			// Face the direction of the actual NavMesh route while chasing, rather
-			// than looking directly at the player through walls or around corners.
-			// Once inside attack range, turn toward the player. Interpolation keeps
-			// the large crowd from snapping/flipping its yaw during route changes.
+			// Store visual facing separately. The Mass transform remains responsible
+			// only for position; ActorSync rotates the VAT mesh component instead.
 			FVector FacingDirection = bAttacking
 				? TargetLocations[TargetIndex] - Current
 				: MoveDirection;
 			FacingDirection.Z = 0.0f;
 			if (!FacingDirection.IsNearlyZero())
 			{
-				const FRotator CurrentRotation = Transform.GetRotation().Rotator();
-				const FRotator DesiredRotation(0.0f, FacingDirection.Rotation().Yaw, 0.0f);
-				const FRotator SmoothedRotation = FMath::RInterpTo(
-					CurrentRotation, DesiredRotation, DeltaTime, TurnRate);
-				Transform.SetRotation(SmoothedRotation.Quaternion());
+				VisualFacings[Index].Direction = FacingDirection.GetSafeNormal();
 			}
 
 			const FIntVector CenterCell = ToNeighborCell(Current);
