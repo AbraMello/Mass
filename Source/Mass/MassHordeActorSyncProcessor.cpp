@@ -8,6 +8,7 @@
 #include "VAT/MassVATActorComponent.h"
 #include "AnimToTextureDataAsset.h"
 #include "Components/ActorComponent.h"
+#include "Components/StaticMeshComponent.h"
 
 namespace
 {
@@ -74,14 +75,18 @@ void UMassHordeActorSyncProcessor::ConfigureQueries(const TSharedRef<FMassEntity
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FMassActorFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassHordeVisualFacingFragment>(EMassFragmentAccess::ReadOnly);
 }
 
 void UMassHordeActorSyncProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	EntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& ChunkContext)
+	const float DeltaTime = FMath::Min(Context.GetDeltaTimeSeconds(), 0.05f);
+	EntityQuery.ForEachEntityChunk(Context, [DeltaTime](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
 		const TArrayView<FMassActorFragment> ActorFragments = ChunkContext.GetMutableFragmentView<FMassActorFragment>();
+		const TConstArrayView<FMassHordeVisualFacingFragment> VisualFacings =
+			ChunkContext.GetFragmentView<FMassHordeVisualFacingFragment>();
 
 		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
 		{
@@ -93,9 +98,30 @@ void UMassHordeActorSyncProcessor::Execute(FMassEntityManager& EntityManager, FM
 
 			EnsureHordeVATComponent(Actor);
 
-			// Mass is authoritative. Teleport-style sync bypasses capsule collision
-			// so a visual Character cannot be left behind by its collision shape.
-			Actor->SetActorTransform(Transforms[Index].GetTransform(), false, nullptr, ETeleportType::TeleportPhysics);
+			// Mass controls world position only. Keep the Actor/root rotation untouched
+			// and rotate the VAT StaticMeshComponent as a visual-only operation.
+			Actor->SetActorLocation(Transforms[Index].GetTransform().GetLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+
+			const FVector FacingDirection = VisualFacings[Index].Direction.GetSafeNormal2D();
+			if (!FacingDirection.IsNearlyZero())
+			{
+				UStaticMeshComponent* VATMesh = nullptr;
+				if (UMassVATActorComponent* VATComponent = Actor->FindComponentByClass<UMassVATActorComponent>())
+				{
+					VATMesh = VATComponent->TargetMesh;
+				}
+				if (!IsValid(VATMesh))
+				{
+					VATMesh = Actor->FindComponentByClass<UStaticMeshComponent>();
+				}
+				if (IsValid(VATMesh))
+				{
+					const FRotator DesiredRotation(0.0f, FacingDirection.Rotation().Yaw, 0.0f);
+					const FRotator SmoothedRotation = FMath::RInterpTo(
+						VATMesh->GetComponentRotation(), DesiredRotation, DeltaTime, 8.0f);
+					VATMesh->SetWorldRotation(SmoothedRotation);
+				}
+			}
 		}
 	});
 }
