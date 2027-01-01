@@ -7,7 +7,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-
+ 
 namespace MassVAT
 {
 	static const FName Frame(TEXT("Frame"));

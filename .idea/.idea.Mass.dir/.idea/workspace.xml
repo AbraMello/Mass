@@ -15,17 +15,13 @@
   <component name="ChangeListManager">
     <list default="true" id="7df989be-1470-4d91-ba08-77988ccdb6f0" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/.idea.Mass.dir/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/.idea.Mass.dir/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Config/DefaultEditor.ini" beforeDir="false" afterPath="$PROJECT_DIR$/Config/DefaultEditor.ini" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/LevelPrototyping/Interactable/Target/Assets/SM_TargetBaseMesh.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/LevelPrototyping/Interactable/Target/Assets/SM_TargetBaseMesh.uasset" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Content/Mass/DA_Horde_Enemy_Base.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Mass/DA_Horde_Enemy_Base.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/Mass/LVL_MassTestField.umap" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Mass/LVL_MassTestField.umap" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/Variant_Combat/Blueprints/BP_CombatCharacter.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Variant_Combat/Blueprints/BP_CombatCharacter.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/__ExternalActors__/Mass/LVL_MassTestField/0/S7/EE3BU4QVZTA9QRONBXYIB1.uasset" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/__ExternalActors__/Mass/LVL_MassTestField/3/5A/K0R46L88C9F9OE94PJR43P.uasset" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/__ExternalActors__/Mass/LVL_MassTestField/4/WQ/72WUK0EAVLU57164G5LSGL.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/__ExternalActors__/Mass/LVL_MassTestField/4/WQ/72WUK0EAVLU57164G5LSGL.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/__ExternalActors__/Mass/LVL_MassTestField/6/L0/9DALHUALW9FBW28QA0FXEG.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/__ExternalActors__/Mass/LVL_MassTestField/6/L0/9DALHUALW9FBW28QA0FXEG.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/__ExternalActors__/Mass/LVL_MassTestField/A/XL/QK85ME3L59L0TZY6K5GBG0.uasset" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/__ExternalActors__/Mass/LVL_MassTestField/C/CN/WR5V8W0NVGVLXB079TGNA1.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/__ExternalActors__/Mass/LVL_MassTestField/C/CN/WR5V8W0NVGVLXB079TGNA1.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/Mass/VAT_Test/BP_VAT_Preview.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Mass/VAT_Test/BP_VAT_Preview.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/Mass/VAT_Test/SM_SKM_Quinn_Simple.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Mass/VAT_Test/SM_SKM_Quinn_Simple.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/Mass/VertexAnimation/MF_BoneAnimation_Mod.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Mass/VertexAnimation/MF_BoneAnimation_Mod.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/__ExternalActors__/Mass/LVL_MassTestField/2/TY/BICH6T6T15AEZ91CWSBEC2.uasset" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/__ExternalActors__/Mass/LVL_MassTestField/C/JY/BIYTB7F3QP3WA1O597GJNU.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/__ExternalActors__/Mass/LVL_MassTestField/C/JY/BIYTB7F3QP3WA1O597GJNU.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Source/Mass/VAT/MassVATActorComponent.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Source/Mass/VAT/MassVATActorComponent.cpp" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -57,7 +53,7 @@
     &quot;RunOnceActivity.typescript.service.memoryLimit.init&quot;: &quot;true&quot;,
     &quot;Uproject.Mass.executor&quot;: &quot;Run&quot;,
     &quot;cidr.known.project.marker&quot;: &quot;true&quot;,
-    &quot;git-widget-placeholder&quot;: &quot;architecture/10k-listen-server&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;feature/mass-vat-organized&quot;,
     &quot;ignore.virus.scanning.warn.message&quot;: &quot;true&quot;,
     &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
     &quot;node.js.detected.package.tslint&quot;: &quot;true&quot;,
