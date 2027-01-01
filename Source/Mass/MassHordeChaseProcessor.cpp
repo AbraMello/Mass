@@ -393,6 +393,23 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				}
 			}
 
+			// Face the direction of the actual NavMesh route while chasing, rather
+			// than looking directly at the player through walls or around corners.
+			// Once inside attack range, turn toward the player. Interpolation keeps
+			// the large crowd from snapping/flipping its yaw during route changes.
+			FVector FacingDirection = bAttacking
+				? TargetLocations[TargetIndex] - Current
+				: MoveDirection;
+			FacingDirection.Z = 0.0f;
+			if (!FacingDirection.IsNearlyZero())
+			{
+				const FRotator CurrentRotation = Transform.GetRotation().Rotator();
+				const FRotator DesiredRotation(0.0f, FacingDirection.Rotation().Yaw, 0.0f);
+				const FRotator SmoothedRotation = FMath::RInterpTo(
+					CurrentRotation, DesiredRotation, DeltaTime, TurnRate);
+				Transform.SetRotation(SmoothedRotation.Quaternion());
+			}
+
 			const FIntVector CenterCell = ToNeighborCell(Current);
 			const float NeighborDistance = RVO2NeighborDistance;
 			const float NeighborDistanceSq = FMath::Square(NeighborDistance);
@@ -528,9 +545,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				continue;
 			}
 
-			// Preserve the rotation already stored in the Mass transform.
-			// VAT mesh orientation is controlled by its baked animation/material setup,
-			// so the chase processor only updates position and never forces actor yaw.
+			// Keep the smoothed route-facing yaw while updating the NavMesh position.
 			Transform.SetLocation(Ground.Location);
 			Velocities[Index].Velocity = FVector2D(ActualMove.X, ActualMove.Y) / DeltaTime;
 		}
