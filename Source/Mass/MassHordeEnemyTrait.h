@@ -23,6 +23,16 @@ struct FMassHordeVelocityFragment : public FMassFragment
 	FVector2D Velocity = FVector2D::ZeroVector;
 };
 
+/** Visual-only facing direction consumed by the Actor sync bridge. */
+USTRUCT()
+struct FMassHordeVisualFacingFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector Direction = FVector::ForwardVector;
+};
+
 USTRUCT()
 struct FMassHordeBehaviorFragment : public FMassFragment
 {
