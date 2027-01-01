@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassHordeActorSyncProcessor.h"
+#include "MassHordeEnemyTrait.h"
 
 #include "MassActorSubsystem.h"
 #include "MassCommonFragments.h"
