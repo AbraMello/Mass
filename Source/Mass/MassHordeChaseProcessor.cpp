@@ -358,7 +358,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 		TWeakObjectPtr<UMassHordeChaseProcessor> WeakThis(this);
 		FNavPathQueryDelegate Delegate;
-		Delegate.BindLambda([WeakThis, RegionKey, GoalSnapshot, RequestGeneration](
+		Delegate.BindLambda([WeakThis, RegionKey, RequestGeneration](
 			uint32 QueryID, ENavigationQueryResult::Type Result, FNavPathSharedPtr Path)
 		{
 			UMassHordeChaseProcessor* Processor = WeakThis.Get();
@@ -623,6 +623,24 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				SafeVelocity = RouteDirection * ForwardComponent + LateralComponent;
 			}
 			const float RouteForwardSpeed = FVector2D::DotProduct(SafeVelocity, RouteDirection2D);
+			// Velocity-change banking is visual-only. It never alters the Mass root,
+			// navigation projection or the velocity selected by ORCA.
+			if (!bAttacking)
+			{
+				const FVector2D PreviousVelocity = Velocities[Index].Velocity;
+				const FVector2D Acceleration = (SafeVelocity - PreviousVelocity) / FMath::Max(DeltaTime, 0.001f);
+				const FVector2D RouteRight(-RouteDirection2D.Y, RouteDirection2D.X);
+				const float LateralAcceleration = FVector2D::DotProduct(Acceleration, RouteRight);
+				const float BankAngle = FMath::Clamp(-FMath::Atan2(LateralAcceleration, 980.0f),
+					-FMath::DegreesToRadians(12.0f), FMath::DegreesToRadians(12.0f));
+				const FVector SurfaceUp(-RouteDirection2D.X * RouteSlope, -RouteDirection2D.Y * RouteSlope, 1.0f);
+				VisualFacings[Index].Up = FQuat(FacingDirection.GetSafeNormal(), BankAngle)
+					.RotateVector(SurfaceUp.GetSafeNormal()).GetSafeNormal();
+			}
+			else
+			{
+				VisualFacings[Index].Up = FVector::UpVector;
+			}
 			const FVector SafeVelocity3D(
 				SafeVelocity.X, SafeVelocity.Y, bAttacking ? 0.0f : RouteForwardSpeed * RouteSlope);
 			const FVector Desired = Current + SafeVelocity3D * DeltaTime;
