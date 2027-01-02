@@ -71,4 +71,5 @@ private:
 	TMap<FIntVector, float> SmoothedCellDensity;
 	double LastRouteBuildTime = -1.0;
 	TArray<FVector> CachedRouteGoals;
+	uint32 RouteRequestGeneration = 0;
 };
