@@ -324,6 +324,25 @@ void UMassVATActorComponent::SetVisualFacingDirection(const FVector& WorldDirect
 		GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.016f, 12.0f));
 }
 
+void UMassVATActorComponent::SetVisualOrientation(
+	const FVector& WorldDirection, const FVector& WorldUp, const float DeltaTime)
+{
+	if (!IsValid(TargetMesh) || WorldDirection.IsNearlyZero() || WorldUp.IsNearlyZero()) return;
+	AActor* Owner = GetOwner();
+	if (!IsValid(Owner)) return;
+	if (!bHasInitialMeshRelativeRotation)
+	{
+		InitialMeshRelativeRotation = TargetMesh->GetRelativeRotation();
+		bHasInitialMeshRelativeRotation = true;
+	}
+	const FVector Forward = WorldDirection.GetSafeNormal();
+	const FVector Up = (WorldUp - FVector::DotProduct(WorldUp, Forward) * Forward).GetSafeNormal();
+	if (Up.IsNearlyZero()) return;
+	const FQuat DesiredWorld = FRotationMatrix::MakeFromXZ(Forward, Up).ToQuat();
+	const FQuat DesiredRelative = Owner->GetActorQuat().Inverse() * DesiredWorld * InitialMeshRelativeRotation.Quaternion();
+	const FQuat SmoothedRelative = FMath::QInterpTo(TargetMesh->GetRelativeRotation().Quaternion(), DesiredRelative, FMath::Max(0.0f, DeltaTime), 10.0f);
+	TargetMesh->SetRelativeRotation(SmoothedRelative);
+}
 void UMassVATActorComponent::UpdateMovementAnimation(const float DeltaTime)
 {
 	if (!bAutoSelectMovementAnimations || bIsOneShotPlayback || DeltaTime <= SMALL_NUMBER)
