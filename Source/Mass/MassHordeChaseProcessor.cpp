@@ -477,8 +477,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			// In dense crowds ORCA may choose a strong sideways/backward velocity
 			// to satisfy every local constraint. That prevents the horde from
 			// feeding through ramps and toward the player. Preserve a guaranteed
-			// forward component; the post-projection separation pass below handles
-			// residual crowd compression without allowing the group to deadlock.
+			// forward component; the pressure field handles broad crowd distribution.
 			if (!bAttacking)
 			{
 				const FVector2D RouteDirection = RouteDirection2D;
