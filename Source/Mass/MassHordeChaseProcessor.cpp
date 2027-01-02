@@ -394,10 +394,11 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			ChunkContext.GetFragmentView<FMassHordeAvoidanceFragment>();
 		static_cast<void>(Velocities);
 
+		const int32 MaxNeighbors = FMath::Max(1, RVO2MaxNeighbors);
 		TArray<TPair<float, MassHordeRVO2::FAgent>> CandidateNeighbors;
-		CandidateNeighbors.Reserve(32);
+		CandidateNeighbors.Reserve(MaxNeighbors);
 		TArray<MassHordeRVO2::FAgent> Neighbors;
-		Neighbors.Reserve(16);
+		Neighbors.Reserve(MaxNeighbors);
 		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
 		{
 			CandidateNeighbors.Reset();
@@ -490,7 +491,6 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 							// priority separation case and RVO2 has a deterministic
 							// fallback direction for a zero-length separation vector.
 							if (DistanceSq > NeighborDistanceSq) continue;
-							const int32 MaxNeighbors = FMath::Max(1, RVO2MaxNeighbors);
 				if (CandidateNeighbors.Num() < MaxNeighbors)
 							{
 								CandidateNeighbors.Emplace(DistanceSq, Other);
