@@ -238,7 +238,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		PendingRouteBuilds.RemoveAt(0, PendingRouteBuildIndex, EAllowShrinking::No);
 		PendingRouteBuildIndex = 0;
 	}
-	PendingRouteBuilds.RemoveAll([&ActiveRegionKeys, &QueuedRouteKeys](const TPair<FIntVector, FVector>& Pending)
+	PendingRouteBuilds.RemoveAll([&ActiveRegionKeys, this](const TPair<FIntVector, FVector>& Pending)
 	{
 		if (!ActiveRegionKeys.Contains(Pending.Key))
 		{
