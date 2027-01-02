@@ -491,7 +491,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 							// priority separation case and RVO2 has a deterministic
 							// fallback direction for a zero-length separation vector.
 							if (DistanceSq > NeighborDistanceSq) continue;
-				if (CandidateNeighbors.Num() < MaxNeighbors)
+							if (CandidateNeighbors.Num() < MaxNeighbors)
 							{
 								CandidateNeighbors.Emplace(DistanceSq, Other);
 							}
