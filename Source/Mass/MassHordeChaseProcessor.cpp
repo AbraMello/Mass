@@ -439,7 +439,21 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 							// priority separation case and RVO2 has a deterministic
 							// fallback direction for a zero-length separation vector.
 							if (DistanceSq > NeighborDistanceSq) continue;
-							CandidateNeighbors.Emplace(DistanceSq, Other);
+							if (CandidateNeighbors.Num() < RVO2MaxNeighbors)
+							{
+								CandidateNeighbors.Emplace(DistanceSq, Other);
+							}
+							else
+							{
+								int32 FarthestIndex = 0;
+								for (int32 CandidateIndex = 1; CandidateIndex < CandidateNeighbors.Num(); ++CandidateIndex)
+								{
+									if (CandidateNeighbors[CandidateIndex].Key > CandidateNeighbors[FarthestIndex].Key)
+										FarthestIndex = CandidateIndex;
+								}
+								if (DistanceSq < CandidateNeighbors[FarthestIndex].Key)
+									CandidateNeighbors[FarthestIndex] = TPair<float, MassHordeRVO2::FAgent>(DistanceSq, Other);
+							}
 						}
 					}
 				}
@@ -458,7 +472,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			FVector2D PressureDirection = FVector2D::ZeroVector;
 			if (!bAttacking)
 			{
-				const int32 CenterDensity = SpatialGrid.FindRef(CenterCell).Num();
+				const int32 CenterDensity = LocalDensity;
 				for (int32 DX = -1; DX <= 1; ++DX)
 				{
 					for (int32 DY = -1; DY <= 1; ++DY)
@@ -483,9 +497,17 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			FVector2D PreferredVelocity = bAttacking
 				? FVector2D::ZeroVector
 				: (RouteDirection2D * MoveSpeed + PressureDirection * (MoveSpeed * 0.25f)).GetClampedToMaxSize(MoveSpeed);
+			// Compress the effective personal-space radius as local density rises.
+			// This enables close pass-through in a packed horde without disabling
+			// predictive avoidance in ordinary-density situations.
+			const int32 LocalDensity = SpatialGrid.FindRef(CenterCell).Num();
+			const float DensityCompression = FMath::Clamp(
+				(static_cast<float>(LocalDensity) - 4.0f) / 24.0f, 0.0f, 0.35f);
+			const float EffectiveAgentRadius = RVO2AgentRadius * (1.0f - DensityCompression);
+
 			FVector2D SafeVelocity = MassHordeRVO2::Solve(
 				FVector2D(Current.X, Current.Y), Velocities[Index].Velocity, PreferredVelocity,
-				Neighbors, RVO2AgentRadius, MoveSpeed, RVO2TimeHorizon, DeltaTime, OwnAgentId);
+				Neighbors, EffectiveAgentRadius, MoveSpeed, RVO2TimeHorizon, DeltaTime, OwnAgentId);
 
 			// In dense crowds ORCA may choose a strong sideways/backward velocity
 			// to satisfy every local constraint. That prevents the horde from
