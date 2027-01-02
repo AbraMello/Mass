@@ -60,6 +60,8 @@ public:
 
 	/** Rotates only the VAT mesh, preserving its authored relative orientation offset. */
 	void SetVisualFacingDirection(const FVector& WorldDirection);
+	/** Rotates the VAT mesh to face along a direction while aligning its up axis to the supporting surface. */
+	void SetVisualOrientation(const FVector& WorldDirection, const FVector& WorldUp, float DeltaTime);
 
 	/** Plays an animation by the name of its source Anim Sequence (for example Idle, Walk, Attack). */
 	UFUNCTION(BlueprintCallable, Category="Mass|VAT", meta=(DisplayName="Play VAT Animation"))
