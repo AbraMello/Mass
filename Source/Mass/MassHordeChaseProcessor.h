@@ -67,6 +67,8 @@ private:
 	int32 PendingRouteBuildIndex = 0;
 	TSet<FIntVector> QueuedRouteKeys;
 	TMap<FIntVector, double> RouteRetryAfter;
+	// Exponentially smoothed occupancy, retained briefly after cells empty.
+	TMap<FIntVector, float> SmoothedCellDensity;
 	double LastRouteBuildTime = -1.0;
 	TArray<FVector> CachedRouteGoals;
 };
