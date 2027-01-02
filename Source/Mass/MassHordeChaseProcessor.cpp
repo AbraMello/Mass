@@ -323,11 +323,14 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		}
 	}
 
-	// Submit a bounded number of asynchronous Recast path requests per frame.
-	// QueuedRouteKeys remains populated until the callback completes, preventing
-	// duplicate requests for the same occupied region.
-	constexpr int32 MaxRouteRequestsPerFrame = 16;
+	// Build a small number of shared Recast routes synchronously per frame.
+	// The previous async-only flow could leave every agent stationary when a
+	// callback failed or was invalidated. A bounded sync budget guarantees that
+	// a route is actually cached before an agent is allowed to chase.
+	constexpr int32 MaxRouteRequestsPerFrame = 4;
 	int32 RouteRequestsThisFrame = 0;
+	int32 RouteSuccessesThisFrame = 0;
+	int32 RouteFailuresThisFrame = 0;
 	ANavigationData* NavData = NavigationSystem->GetDefaultNavDataInstance(FNavigationSystem::DontCreate);
 	while (NavData && PendingRouteBuildIndex < PendingRouteBuilds.Num()
 		&& RouteRequestsThisFrame < MaxRouteRequestsPerFrame)
@@ -341,6 +344,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		{
 			QueuedRouteKeys.Remove(Region.Key);
 			RouteRetryAfter.Add(Region.Key, Now + 0.25);
+			++RouteFailuresThisFrame;
 			continue;
 		}
 
@@ -350,63 +354,51 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		{
 			QueuedRouteKeys.Remove(Region.Key);
 			RouteRetryAfter.Add(Region.Key, Now + 0.25);
+			++RouteFailuresThisFrame;
 			continue;
 		}
 
-		const FVector GoalSnapshot = *RouteGoal;
-		const FIntVector RegionKey = Region.Key;
-		const uint32 RequestGeneration = RouteRequestGeneration;
-		FPathFindingQuery Query(this, *NavData, ProjectedStart.Location, GoalSnapshot,
+		FPathFindingQuery Query(this, *NavData, ProjectedStart.Location, *RouteGoal,
 			NavData->GetDefaultQueryFilter(), nullptr, 0.0f, true);
 		Query.SetAllowPartialPaths(false);
+		const FPathFindingResult PathResult =
+			NavigationSystem->FindPathSync(FNavAgentProperties(), Query, EPathFindingMode::Regular);
 
-		TWeakObjectPtr<UMassHordeChaseProcessor> WeakThis(this);
-		FNavPathQueryDelegate Delegate;
-		Delegate.BindLambda([WeakThis, RegionKey, RequestGeneration](
-			uint32 QueryID, ENavigationQueryResult::Type Result, FNavPathSharedPtr Path)
+		QueuedRouteKeys.Remove(Region.Key);
+		if (PathResult.Result == ENavigationQueryResult::Success && PathResult.Path.IsValid()
+			&& PathResult.Path->GetPathPoints().Num() >= 2)
 		{
-			UMassHordeChaseProcessor* Processor = WeakThis.Get();
-			if (!Processor || Processor->RouteRequestGeneration != RequestGeneration)
+			FSharedNavRoute Route;
+			const TArray<FNavPathPoint>& PathPoints = PathResult.Path->GetPathPoints();
+			Route.Points.Reserve(PathPoints.Num());
+			for (const FNavPathPoint& Point : PathPoints)
 			{
-				return;
+				Route.Points.Add(Point.Location);
 			}
-
-			Processor->QueuedRouteKeys.Remove(RegionKey);
-			if (Result == ENavigationQueryResult::Success && Path.IsValid()
-				&& Path->GetPathPoints().Num() >= 2)
-			{
-				FSharedNavRoute Route;
-				const TArray<FNavPathPoint>& PathPoints = Path->GetPathPoints();
-				Route.Points.Reserve(PathPoints.Num());
-				for (const FNavPathPoint& Point : PathPoints)
-				{
-					Route.Points.Add(Point.Location);
-				}
-				Route.Start = Route.Points[0];
-				Processor->SharedRoutes.Add(RegionKey, MoveTemp(Route));
-				Processor->RouteRetryAfter.Remove(RegionKey);
-			}
-			else
-			{
-				Processor->RouteRetryAfter.Add(RegionKey, Processor->GetWorld()
-					? Processor->GetWorld()->GetTimeSeconds() + 0.5 : 0.5);
-			}
-		});
-
-		NavigationSystem->FindPathAsync(FNavAgentProperties(), MoveTemp(Query), Delegate, EPathFindingMode::Regular);
+			Route.Start = Route.Points[0];
+			SharedRoutes.Add(Region.Key, MoveTemp(Route));
+			RouteRetryAfter.Remove(Region.Key);
+			++RouteSuccessesThisFrame;
+		}
+		else
+		{
+			RouteRetryAfter.Add(Region.Key, Now + 0.5);
+			++RouteFailuresThisFrame;
+		}
 	}
-
 	if (PendingRouteBuildIndex >= PendingRouteBuilds.Num())
 	{
 		PendingRouteBuilds.Reset();
 		PendingRouteBuildIndex = 0;
 	}
 
-	if (RouteRequestsThisFrame > 0)
+	if (RouteRequestsThisFrame > 0 || SharedRoutes.IsEmpty())
 	{
 		UE_LOG(LogTemp, Display,
-			TEXT("Mass Horde Shared Navigation: CachedRoutes=%d PendingRoutes=%d RequestsThisFrame=%d Goal=%s"),
-			SharedRoutes.Num(), PendingRouteBuilds.Num(), RouteRequestsThisFrame, TargetLocations.IsEmpty() ? TEXT("None") : *TargetLocations[0].ToString());
+			TEXT("Mass Horde Shared Navigation: Cached=%d Pending=%d Requests=%d Success=%d Failed=%d Goal=%s"),
+			SharedRoutes.Num(), PendingRouteBuilds.Num(), RouteRequestsThisFrame,
+			RouteSuccessesThisFrame, RouteFailuresThisFrame,
+			TargetLocations.IsEmpty() ? TEXT("None") : *TargetLocations[0].ToString());
 	}
 
 	const FVector ProjectionExtent(120.0f, 120.0f, 700.0f);
