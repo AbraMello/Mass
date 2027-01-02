@@ -33,6 +33,21 @@ struct FMassHordeVisualFacingFragment : public FMassFragment
 	FVector Direction = FVector::ForwardVector;
 };
 
+/** Bitmask-based local avoidance filtering. Agents only consider neighbors
+ * whose group is enabled by their mask, and must also be enabled by the
+ * neighbor's mask. This supports creatures, vehicles, aircraft and allies. */
+USTRUCT()
+struct FMassHordeAvoidanceFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Horde|Avoidance")
+	uint32 Group = 1u;
+
+	UPROPERTY(EditAnywhere, Category = "Horde|Avoidance")
+	uint32 Mask = 0xFFFFFFFFu;
+};
+
 USTRUCT()
 struct FMassHordeBehaviorFragment : public FMassFragment
 {
