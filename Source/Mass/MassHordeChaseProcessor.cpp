@@ -286,7 +286,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	{
 		for (int32 TargetIndex = 0; TargetIndex < TargetLocations.Num(); ++TargetIndex)
 		{
-			if (FVector::DistSquared(TargetLocations[TargetIndex], CachedRouteGoals[TargetIndex]) > FMath::Square(250.0f))
+			if (FVector::DistSquared(TargetLocations[TargetIndex], CachedRouteGoals[TargetIndex]) > FMath::Square(1000.0f))
 			{
 				bGoalMoved = true;
 				break;
@@ -294,7 +294,11 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		}
 	}
 	const bool bFirstBuild = LastRouteBuildTime < 0.0;
-	if (bFirstBuild || bGoalMoved)
+	// Do not invalidate every route whenever the player takes a few steps.
+	// Frequent generation changes cancel async callbacks before distant regions
+	// can ever receive a completed route.
+	const bool bRouteRefreshIntervalElapsed = (Now - LastRouteBuildTime) >= 1.5;
+	if (bFirstBuild || (bGoalMoved && bRouteRefreshIntervalElapsed))
 	{
 		SharedRoutes.Reset();
 		PendingRouteBuilds.Reset();
@@ -322,7 +326,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	// Submit a bounded number of asynchronous Recast path requests per frame.
 	// QueuedRouteKeys remains populated until the callback completes, preventing
 	// duplicate requests for the same occupied region.
-	constexpr int32 MaxRouteRequestsPerFrame = 8;
+	constexpr int32 MaxRouteRequestsPerFrame = 16;
 	int32 RouteRequestsThisFrame = 0;
 	ANavigationData* NavData = NavigationSystem->GetDefaultNavDataInstance(FNavigationSystem::DontCreate);
 	while (NavData && PendingRouteBuildIndex < PendingRouteBuilds.Num()
@@ -424,7 +428,10 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			ChunkContext.GetFragmentView<FMassHordeAvoidanceFragment>();
 		static_cast<void>(Velocities);
 
-		const int32 MaxNeighbors = FMath::Max(1, RVO2MaxNeighbors);
+		// A larger local set is important when many agents occupy the same
+		// narrow approach; otherwise each agent only sees a small slice of
+		// the crowd and can overlap with agents just outside that slice.
+		const int32 MaxNeighbors = FMath::Max(24, RVO2MaxNeighbors);
 		TArray<TPair<float, MassHordeRVO2::FAgent>> CandidateNeighbors;
 		CandidateNeighbors.Reserve(MaxNeighbors);
 		TArray<MassHordeRVO2::FAgent> Neighbors;
@@ -465,16 +472,16 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			{
 				const FIntVector RegionKey = MakeRouteRegionKey(Current, RouteRegionSize, RouteHeightLayerSize, TargetIndex);
 				const FSharedNavRoute* Route = SharedRoutes.Find(RegionKey);
-				if (!Route || Route->Points.Num() < 2)
-				{
-					Velocities[Index].Velocity = FVector2D::ZeroVector;
-					continue;
-				}
+				const bool bHasSharedRoute = Route && Route->Points.Num() >= 2;
 
-				// Steer each agent toward its own look-ahead point on the actual
-				// Recast corridor. A coarse shared cell direction can point across
-				// the ramp entrance or toward the wrong side of a narrow navmesh link.
-				const FVector RouteLookAheadPoint = FindRouteLookAhead(Route->Points, Current, FMath::Max(RouteLookAhead, 220.0f));
+				// Async route requests can take time, especially when many distant
+				// regions are active. Keep agents moving in short NavMesh-projected
+				// steps while their regional route is being generated. This is a
+				// temporary fallback only; the shared Recast corridor takes over
+				// as soon as it becomes available.
+				const FVector RouteLookAheadPoint = bHasSharedRoute
+					? FindRouteLookAhead(Route->Points, Current, FMath::Max(RouteLookAhead, 220.0f))
+					: Current + (TargetLocations[TargetIndex] - Current).GetSafeNormal2D() * 250.0f;
 				const FVector RouteDelta = RouteLookAheadPoint - Current;
 				RouteDirection2D = FVector2D(RouteDelta.X, RouteDelta.Y).GetSafeNormal();
 				const float HorizontalDistance = FVector2D(RouteDelta.X, RouteDelta.Y).Size();
@@ -576,6 +583,11 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 						}
 					}
 				}
+				// Crowd pressure is strictly lateral. It may spread the horde
+				// into nearby open space, but it must not pull agents backward or
+				// sideways across the navigation route.
+				PressureDirection -= RouteDirection2D
+					* FVector2D::DotProduct(PressureDirection, RouteDirection2D);
 				PressureDirection = PressureDirection.GetSafeNormal();
 			}
 
@@ -586,42 +598,25 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			// It is deliberately weak and disappears in attack/hold mode.
 			const float LaneSide = (OwnAgentId & 1u) == 0u ? 1.0f : -1.0f;
 			const FVector2D LaneBias = FVector2D(-RouteDirection2D.Y, RouteDirection2D.X)
-				* (MoveSpeed * 0.08f * LaneSide);
+				* (MoveSpeed * 0.12f * LaneSide);
 			FVector2D PreferredVelocity = bAttacking
 				? FVector2D::ZeroVector
 				: (RouteDirection2D * MoveSpeed
-					+ PressureDirection * (MoveSpeed * 0.25f)
+					+ PressureDirection * (MoveSpeed * 0.18f)
 					+ LaneBias).GetClampedToMaxSize(MoveSpeed);
-			// Compress the effective personal-space radius as local density rises.
-			// This enables close pass-through in a packed horde without disabling
-			// predictive avoidance in ordinary-density situations.
-			const float DensityCompression = FMath::Clamp(
-				(LocalDensity - 4.0f) / 24.0f, 0.0f, 0.35f);
-			const float EffectiveAgentRadius = RVO2AgentRadius * (1.0f - DensityCompression);
+			// Keep the configured personal-space radius in dense groups. Shrinking
+			// it with density caused the horde to accept increasingly close overlaps
+			// precisely when the crowd was most compressed.
+			const float EffectiveAgentRadius = RVO2AgentRadius;
 
 			FVector2D SafeVelocity = MassHordeRVO2::Solve(
 				FVector2D(Current.X, Current.Y), Velocities[Index].Velocity, PreferredVelocity,
 				Neighbors, EffectiveAgentRadius, MoveSpeed, RVO2TimeHorizon, DeltaTime, OwnAgentId);
 
-			// In dense crowds ORCA may choose a strong sideways/backward velocity
-			// to satisfy every local constraint. That prevents the horde from
-			// feeding through ramps and toward the player. Preserve a guaranteed
-			// forward component; the pressure field handles broad crowd distribution.
-			if (!bAttacking)
-			{
-				const FVector2D RouteDirection = RouteDirection2D;
-				const float ForwardSpeed = FVector2D::DotProduct(SafeVelocity, RouteDirection);
-				const float MinimumForwardSpeed = MoveSpeed * 0.45f;
-				const float ForwardComponent = FMath::Max(ForwardSpeed, MinimumForwardSpeed);
-				FVector2D LateralComponent = SafeVelocity - RouteDirection * ForwardSpeed;
-
-				// Keep enough lateral room for avoidance, but reserve most of the
-				// speed budget for actually closing the distance to the player.
-				const float LateralSpeedBudget = FMath::Sqrt(FMath::Max(
-					0.0f, FMath::Square(MoveSpeed) - FMath::Square(ForwardComponent)));
-				LateralComponent = LateralComponent.GetClampedToMaxSize(LateralSpeedBudget);
-				SafeVelocity = RouteDirection * ForwardComponent + LateralComponent;
-			}
+			// Respect the ORCA solution. Forcing a minimum forward component here
+			// pushed agents into one another and defeated collision avoidance in
+			// dense approaches. The preferred velocity already points along the
+			// route; ORCA decides when there is room to advance.
 			const float RouteForwardSpeed = FVector2D::DotProduct(SafeVelocity, RouteDirection2D);
 			// Velocity-change banking is visual-only. It never alters the Mass root,
 			// navigation projection or the velocity selected by ORCA.
