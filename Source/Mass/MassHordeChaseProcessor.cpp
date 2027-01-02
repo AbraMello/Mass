@@ -30,16 +30,6 @@ namespace
 		return FMath::FloorToInt(static_cast<float>(Key.Z) / RouteTargetKeyStride);
 	}
 
-	static FVector2D MakePairSeparationDirection(const uint32 OwnAgentId, const uint32 OtherAgentId)
-	{
-		const uint32 LowId = FMath::Min(OwnAgentId, OtherAgentId);
-		const uint32 HighId = FMath::Max(OwnAgentId, OtherAgentId);
-		const uint32 PairHash = (LowId * 73856093u) ^ (HighId * 19349663u);
-		const float Angle = static_cast<float>(PairHash % 62832u) * 0.0001f;
-		FVector2D Direction(FMath::Cos(Angle), FMath::Sin(Angle));
-		return OwnAgentId > OtherAgentId ? -Direction : Direction;
-	}
-
 	static FVector FindRouteLookAhead(const TArray<FVector>& Points, const FVector& Current, const float LookAhead)
 	{
 		if (Points.Num() < 2)
@@ -491,7 +481,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			// residual crowd compression without allowing the group to deadlock.
 			if (!bAttacking)
 			{
-				const FVector2D RouteDirection = PreferredVelocity.GetSafeNormal();
+				const FVector2D RouteDirection = RouteDirection2D;
 				const float ForwardSpeed = FVector2D::DotProduct(SafeVelocity, RouteDirection);
 				const float MinimumForwardSpeed = MoveSpeed * 0.70f;
 				const float ForwardComponent = FMath::Max(ForwardSpeed, MinimumForwardSpeed);
