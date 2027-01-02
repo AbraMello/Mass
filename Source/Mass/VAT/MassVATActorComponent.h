@@ -58,6 +58,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Mass|VAT")
 	bool InitializeVAT();
 
+	/** Rotates only the VAT mesh, preserving its authored relative orientation offset. */
+	void SetVisualFacingDirection(const FVector& WorldDirection);
+
 	/** Plays an animation by the name of its source Anim Sequence (for example Idle, Walk, Attack). */
 	UFUNCTION(BlueprintCallable, Category="Mass|VAT", meta=(DisplayName="Play VAT Animation"))
 	bool PlayAnimation(FName AnimationName, bool bShouldLoop = true, float InPlayRate = 1.0f);
@@ -89,6 +92,8 @@ private:
 	FName CurrentAnimationName = NAME_None;
 	FVector PreviousOwnerLocation = FVector::ZeroVector;
 	bool bHasPreviousOwnerLocation = false;
+	FRotator InitialMeshRelativeRotation = FRotator::ZeroRotator;
+	bool bHasInitialMeshRelativeRotation = false;
 
 	bool ResolveTargetMesh();
 	void ApplyDataAssetToMaterials();
