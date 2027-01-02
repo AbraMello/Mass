@@ -62,7 +62,7 @@ namespace
 			FMath::FloorToInt(Position.Z / CellSize));
 	}
 
-	static bool FindNearbyFlowKey(const FIntVector& Center,
+	static bool FindNearbyFlowKey(const FIntVector Center,
 		const TMap<FIntVector, FVector>& Positions, const float CellSize,
 		const FVector& WorldPosition, FIntVector& OutKey)
 	{
