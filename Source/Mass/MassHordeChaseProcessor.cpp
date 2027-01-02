@@ -495,9 +495,17 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 			// Flow direction remains dominant. Pressure is a gentle lateral
 			// preference, not a force that can reverse the route or stop progress.
+			// Deterministic alternating lane preference prevents large groups
+			// approaching one another from choosing the exact same passing side.
+			// It is deliberately weak and disappears in attack/hold mode.
+			const float LaneSide = (OwnAgentId & 1u) == 0u ? 1.0f : -1.0f;
+			const FVector2D LaneBias = FVector2D(-RouteDirection2D.Y, RouteDirection2D.X)
+				* (MoveSpeed * 0.08f * LaneSide);
 			FVector2D PreferredVelocity = bAttacking
 				? FVector2D::ZeroVector
-				: (RouteDirection2D * MoveSpeed + PressureDirection * (MoveSpeed * 0.25f)).GetClampedToMaxSize(MoveSpeed);
+				: (RouteDirection2D * MoveSpeed
+					+ PressureDirection * (MoveSpeed * 0.25f)
+					+ LaneBias).GetClampedToMaxSize(MoveSpeed);
 			// Compress the effective personal-space radius as local density rises.
 			// This enables close pass-through in a packed horde without disabling
 			// predictive avoidance in ordinary-density situations.
