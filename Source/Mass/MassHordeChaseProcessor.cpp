@@ -374,6 +374,8 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				: EMassHordeBehaviorState::Chase;
 
 			FVector MoveDirection = FVector::ZeroVector;
+			FVector2D RouteDirection2D = FVector2D::ZeroVector;
+			float RouteSlope = 0.0f;
 			if (!bAttacking)
 			{
 				const FIntVector RegionKey = MakeRouteRegionKey(Current, RouteRegionSize, RouteHeightLayerSize, TargetIndex);
@@ -387,9 +389,13 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				// Steer each agent toward its own look-ahead point on the actual
 				// Recast corridor. A coarse shared cell direction can point across
 				// the ramp entrance or toward the wrong side of a narrow navmesh link.
-				const FVector RouteLookAheadPoint = FindRouteLookAhead(Route->Points, Current, RouteLookAhead);
-				MoveDirection = (RouteLookAheadPoint - Current).GetSafeNormal();
-				if (MoveDirection.IsNearlyZero())
+				const FVector RouteLookAheadPoint = FindRouteLookAhead(Route->Points, Current, FMath::Max(RouteLookAhead, 220.0f));
+				const FVector RouteDelta = RouteLookAheadPoint - Current;
+				RouteDirection2D = FVector2D(RouteDelta.X, RouteDelta.Y).GetSafeNormal();
+				const float HorizontalDistance = FVector2D(RouteDelta.X, RouteDelta.Y).Size();
+				RouteSlope = HorizontalDistance > KINDA_SMALL_NUMBER ? RouteDelta.Z / HorizontalDistance : 0.0f;
+				MoveDirection = RouteDelta.GetSafeNormal();
+				if (MoveDirection.IsNearlyZero() || RouteDirection2D.IsNearlyZero())
 				{
 					Velocities[Index].Velocity = FVector2D::ZeroVector;
 					continue;
@@ -400,7 +406,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			// only for position; ActorSync rotates the VAT mesh component instead.
 			FVector FacingDirection = bAttacking
 				? TargetLocations[TargetIndex] - Current
-				: MoveDirection;
+				: FVector(RouteDirection2D.X, RouteDirection2D.Y, 0.0f);
 			FacingDirection.Z = 0.0f;
 			if (!FacingDirection.IsNearlyZero())
 			{
@@ -445,7 +451,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			// of all stopping at the exact same point around the player.
 			const FVector2D PreferredVelocity = bAttacking
 				? FVector2D::ZeroVector
-				: FVector2D(MoveDirection.X * MoveSpeed, MoveDirection.Y * MoveSpeed);
+				: RouteDirection2D * MoveSpeed;
 			FVector2D SafeVelocity = MassHordeRVO2::Solve(
 				FVector2D(Current.X, Current.Y), Velocities[Index].Velocity, PreferredVelocity,
 				Neighbors, RVO2AgentRadius, MoveSpeed, RVO2TimeHorizon, DeltaTime, OwnAgentId);
@@ -470,10 +476,9 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				LateralComponent = LateralComponent.GetClampedToMaxSize(LateralSpeedBudget);
 				SafeVelocity = RouteDirection * ForwardComponent + LateralComponent;
 			}
-			const float SpeedScale = PreferredVelocity.SizeSquared() > KINDA_SMALL_NUMBER
-				? SafeVelocity.Size() / PreferredVelocity.Size() : 0.0f;
+			const float RouteForwardSpeed = FVector2D::DotProduct(SafeVelocity, RouteDirection2D);
 			const FVector SafeVelocity3D(
-				SafeVelocity.X, SafeVelocity.Y, bAttacking ? 0.0f : MoveDirection.Z * MoveSpeed * SpeedScale);
+				SafeVelocity.X, SafeVelocity.Y, bAttacking ? 0.0f : RouteForwardSpeed * RouteSlope);
 			const FVector Desired = Current + SafeVelocity3D * DeltaTime;
 			FNavLocation Ground;
 			if (!NavigationSystem->ProjectPointToNavigation(Desired, Ground, ProjectionExtent))
