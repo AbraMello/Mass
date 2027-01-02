@@ -24,4 +24,5 @@ void UMassHordeEnemyTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildC
 	BuildContext.AddFragment<FMassHordeBehaviorFragment>();
 	BuildContext.AddFragment<FMassHordeVelocityFragment>();
 	BuildContext.AddFragment<FMassHordeVisualFacingFragment>();
+	BuildContext.AddFragment<FMassHordeAvoidanceFragment>();
 }
