@@ -117,10 +117,15 @@ void UMassHordeActorSyncProcessor::Execute(FMassEntityManager& EntityManager, FM
 				}
 				if (IsValid(VATMesh))
 				{
-					const FRotator DesiredRotation(0.0f, FacingDirection.Rotation().Yaw, 0.0f);
-					const FRotator SmoothedRotation = FMath::RInterpTo(
-						VATMesh->GetComponentRotation(), DesiredRotation, DeltaTime, 8.0f);
-					VATMesh->SetWorldRotation(SmoothedRotation);
+					if (UMassVATActorComponent* VATComponent = Actor->FindComponentByClass<UMassVATActorComponent>())
+					{
+						VATComponent->SetVisualFacingDirection(FacingDirection);
+					}
+					else
+					{
+						const FRotator DesiredRotation(0.0f, FacingDirection.Rotation().Yaw, 0.0f);
+						VATMesh->SetWorldRotation(FMath::RInterpTo(VATMesh->GetComponentRotation(), DesiredRotation, DeltaTime, 12.0f));
+					}
 				}
 			}
 		}
