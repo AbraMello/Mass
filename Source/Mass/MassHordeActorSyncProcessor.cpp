@@ -119,7 +119,7 @@ void UMassHordeActorSyncProcessor::Execute(FMassEntityManager& EntityManager, FM
 				{
 					if (UMassVATActorComponent* VATComponent = Actor->FindComponentByClass<UMassVATActorComponent>())
 					{
-						VATComponent->SetVisualFacingDirection(FacingDirection);
+						VATComponent->SetVisualOrientation(FacingDirection, VisualFacings[Index].Up, DeltaTime);
 					}
 					else
 					{
