@@ -285,7 +285,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	{
 		for (int32 TargetIndex = 0; TargetIndex < TargetLocations.Num(); ++TargetIndex)
 		{
-			if (FVector::DistSquared(TargetLocations[TargetIndex], CachedRouteGoals[TargetIndex]) > FMath::Square(400.0f))
+			if (FVector::DistSquared(TargetLocations[TargetIndex], CachedRouteGoals[TargetIndex]) > FMath::Square(250.0f))
 			{
 				bGoalMoved = true;
 				break;
