@@ -31,6 +31,10 @@ struct FMassHordeVisualFacingFragment : public FMassFragment
 
 	UPROPERTY()
 	FVector Direction = FVector::ForwardVector;
+
+	/** Approximate supporting-surface up vector; used for visual slope alignment. */
+	UPROPERTY()
+	FVector Up = FVector::UpVector;
 };
 
 /** Bitmask-based local avoidance filtering. Agents only consider neighbors
