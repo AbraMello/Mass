@@ -497,6 +497,10 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			{
 				VisualFacings[Index].Direction = FacingDirection.GetSafeNormal();
 			}
+			// Approximate the supporting ground normal from the route grade.
+			VisualFacings[Index].Up = bAttacking
+				? FVector::UpVector
+				: FVector(-RouteDirection2D.X * RouteSlope, -RouteDirection2D.Y * RouteSlope, 1.0f).GetSafeNormal();
 
 			const FIntVector CenterCell = ToNeighborCell(Current);
 			const float LocalDensity = SmoothedCellDensity.FindRef(CenterCell);
