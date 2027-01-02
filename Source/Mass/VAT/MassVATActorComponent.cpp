@@ -299,6 +299,31 @@ void UMassVATActorComponent::TickComponent(
 	UpdateFrame(DeltaTime);
 }
 
+void UMassVATActorComponent::SetVisualFacingDirection(const FVector& WorldDirection)
+{
+	if (!IsValid(TargetMesh) || WorldDirection.IsNearlyZero())
+	{
+		return;
+	}
+	AActor* Owner = GetOwner();
+	if (!IsValid(Owner))
+	{
+		return;
+	}
+	if (!bHasInitialMeshRelativeRotation)
+	{
+		InitialMeshRelativeRotation = TargetMesh->GetRelativeRotation();
+		bHasInitialMeshRelativeRotation = true;
+	}
+	const float DesiredWorldYaw = WorldDirection.Rotation().Yaw;
+	const float OwnerWorldYaw = Owner->GetActorRotation().Yaw;
+	const float RelativeYaw = DesiredWorldYaw - OwnerWorldYaw + InitialMeshRelativeRotation.Yaw;
+	const FRotator DesiredRelativeRotation(InitialMeshRelativeRotation.Pitch, RelativeYaw, InitialMeshRelativeRotation.Roll);
+	TargetMesh->SetRelativeRotation(FMath::RInterpTo(
+		TargetMesh->GetRelativeRotation(), DesiredRelativeRotation,
+		GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.016f, 12.0f));
+}
+
 void UMassVATActorComponent::UpdateMovementAnimation(const float DeltaTime)
 {
 	if (!bAutoSelectMovementAnimations || bIsOneShotPlayback || DeltaTime <= SMALL_NUMBER)
