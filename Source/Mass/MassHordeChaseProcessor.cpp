@@ -472,16 +472,17 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			{
 				const FIntVector RegionKey = MakeRouteRegionKey(Current, RouteRegionSize, RouteHeightLayerSize, TargetIndex);
 				const FSharedNavRoute* Route = SharedRoutes.Find(RegionKey);
-				const bool bHasSharedRoute = Route && Route->Points.Num() >= 2;
-
-				// Async route requests can take time, especially when many distant
-				// regions are active. Keep agents moving in short NavMesh-projected
-				// steps while their regional route is being generated. This is a
-				// temporary fallback only; the shared Recast corridor takes over
-				// as soon as it becomes available.
-				const FVector RouteLookAheadPoint = bHasSharedRoute
-					? FindRouteLookAhead(Route->Points, Current, FMath::Max(RouteLookAhead, 220.0f))
-					: Current + (TargetLocations[TargetIndex] - Current).GetSafeNormal2D() * 250.0f;
+				// Never steer directly toward the player. An agent without a
+				// completed Recast route must wait for its async path request.
+				// This guarantees that every chase movement follows a calculated
+				// navigation corridor instead of cutting through obstacles.
+				if (!Route || Route->Points.Num() < 2)
+				{
+					Velocities[Index].Velocity = FVector2D::ZeroVector;
+					continue;
+				}
+				const FVector RouteLookAheadPoint =
+					FindRouteLookAhead(Route->Points, Current, FMath::Max(RouteLookAhead, 220.0f));
 				const FVector RouteDelta = RouteLookAheadPoint - Current;
 				RouteDirection2D = FVector2D(RouteDelta.X, RouteDelta.Y).GetSafeNormal();
 				const float HorizontalDistance = FVector2D(RouteDelta.X, RouteDelta.Y).Size();
