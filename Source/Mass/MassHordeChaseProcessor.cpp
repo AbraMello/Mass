@@ -168,7 +168,9 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 	const auto ToNeighborCell = [](const FVector& P)
 	{
-		constexpr float NeighborCellSize = 500.0f;
+		// A finer density grid gives the pressure field useful gradients while
+		// the 3x3 neighborhood still covers the full local RVO query radius.
+		constexpr float NeighborCellSize = 300.0f;
 		constexpr float HeightCellSize = 250.0f;
 		return FIntVector(
 			FMath::FloorToInt(P.X / NeighborCellSize),
@@ -446,12 +448,38 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			for (int32 NeighborIndex = 0; NeighborIndex < NeighborCount; ++NeighborIndex)
 				Neighbors.Add(CandidateNeighbors[NeighborIndex].Value);
 
-			// In attack range, preferred velocity is zero but ORCA still runs.
-			// Overlapping agents therefore receive separation velocities instead
-			// of all stopping at the exact same point around the player.
-			const FVector2D PreferredVelocity = bAttacking
+			// Decoupled crowd pressure: use coarse cell occupancy to gently bias
+			// agents toward less crowded neighboring cells. This is deliberately
+			// separate from RVO2, so every agent does not need a strong pairwise
+			// repulsion force to find room to pass.
+			FVector2D PressureDirection = FVector2D::ZeroVector;
+			if (!bAttacking)
+			{
+				const int32 CenterDensity = SpatialGrid.FindRef(CenterCell).Num();
+				for (int32 DX = -1; DX <= 1; ++DX)
+				{
+					for (int32 DY = -1; DY <= 1; ++DY)
+					{
+						if (DX == 0 && DY == 0) continue;
+						const TArray<MassHordeRVO2::FAgent>* NeighborCell = SpatialGrid.Find(
+							FIntVector(CenterCell.X + DX, CenterCell.Y + DY, CenterCell.Z));
+						const int32 NeighborDensity = NeighborCell ? NeighborCell->Num() : 0;
+						const int32 DensityDifference = CenterDensity - NeighborDensity;
+						if (DensityDifference > 0)
+						{
+							PressureDirection += FVector2D(static_cast<float>(DX), static_cast<float>(DY))
+								* static_cast<float>(DensityDifference);
+						}
+					}
+				}
+				PressureDirection = PressureDirection.GetSafeNormal();
+			}
+
+			// Flow direction remains dominant. Pressure is a gentle lateral
+			// preference, not a force that can reverse the route or stop progress.
+			FVector2D PreferredVelocity = bAttacking
 				? FVector2D::ZeroVector
-				: RouteDirection2D * MoveSpeed;
+				: (RouteDirection2D * MoveSpeed + PressureDirection * (MoveSpeed * 0.25f)).GetClampedToMaxSize(MoveSpeed);
 			FVector2D SafeVelocity = MassHordeRVO2::Solve(
 				FVector2D(Current.X, Current.Y), Velocities[Index].Velocity, PreferredVelocity,
 				Neighbors, RVO2AgentRadius, MoveSpeed, RVO2TimeHorizon, DeltaTime, OwnAgentId);
@@ -496,49 +524,10 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 				continue;
 			}
 
-			// ORCA constrains velocity before navigation projection, but Recast can
-			// snap the result sideways or back onto a crowded polygon. Apply a
-			// second, position-based separation correction to the projected point.
-			// Both members of a pair use opposite deterministic directions, so
-			// exact overlaps do not remain locked together.
-			const float MinimumCenterDistance = RVO2AgentRadius * 2.0f;
-			FVector2D SeparationCorrection = FVector2D::ZeroVector;
-			for (const MassHordeRVO2::FAgent& Other : Neighbors)
-			{
-				FVector2D Away = FVector2D(Ground.Location.X, Ground.Location.Y) - Other.Position;
-				float Distance = Away.Size();
-				if (Distance >= MinimumCenterDistance)
-				{
-					continue;
-				}
-				if (Distance <= KINDA_SMALL_NUMBER)
-				{
-					Away = MakePairSeparationDirection(OwnAgentId, Other.Id);
-					Distance = 0.0f;
-				}
-				else
-				{
-					Away /= Distance;
-				}
-				// Split penetration correction between the two reciprocal agents.
-				SeparationCorrection += Away * ((MinimumCenterDistance - Distance) * 0.5f);
-			}
-
-			if (!SeparationCorrection.IsNearlyZero())
-			{
-				// Keep the correction bounded to avoid teleporting an entity out
-				// of the navigation corridor in a single frame.
-				SeparationCorrection = SeparationCorrection.GetClampedToMaxSize(MoveSpeed * DeltaTime * 0.75f);
-				const FVector CorrectedDesired = Ground.Location
-					+ FVector(SeparationCorrection.X, SeparationCorrection.Y, 0.0f);
-				FNavLocation CorrectedGround;
-				if (NavigationSystem->ProjectPointToNavigation(CorrectedDesired, CorrectedGround, ProjectionExtent)
-					&& FVector::DistSquared2D(CorrectedDesired, CorrectedGround.Location) <= FMath::Square(180.0f)
-					&& FMath::Abs(CorrectedDesired.Z - CorrectedGround.Location.Z) <= 250.0f)
-				{
-					Ground = CorrectedGround;
-				}
-			}
+ 			// Do not run a second hard separation pass after NavMesh projection.
+			// It can push agents outside the corridor and make reciprocal agents
+			// oscillate or repeatedly fail projection. RVO2 plus the decoupled
+			// pressure preference now handle local spacing before projection.
 
 			const FVector ActualMove = Ground.Location - Current;
 			if (ActualMove.IsNearlyZero())
