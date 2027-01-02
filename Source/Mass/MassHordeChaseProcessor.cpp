@@ -418,6 +418,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			}
 
 			const FIntVector CenterCell = ToNeighborCell(Current);
+			const int32 LocalDensity = SpatialGrid.FindRef(CenterCell).Num();
 			const float NeighborDistance = RVO2NeighborDistance;
 			const float NeighborDistanceSq = FMath::Square(NeighborDistance);
 			for (int32 DX = -1; DX <= 1; ++DX)
@@ -500,7 +501,6 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			// Compress the effective personal-space radius as local density rises.
 			// This enables close pass-through in a packed horde without disabling
 			// predictive avoidance in ordinary-density situations.
-			const int32 LocalDensity = SpatialGrid.FindRef(CenterCell).Num();
 			const float DensityCompression = FMath::Clamp(
 				(static_cast<float>(LocalDensity) - 4.0f) / 24.0f, 0.0f, 0.35f);
 			const float EffectiveAgentRadius = RVO2AgentRadius * (1.0f - DensityCompression);
