@@ -105,6 +105,7 @@ void UMassHordeChaseProcessor::ConfigureQueries(const TSharedRef<FMassEntityMana
 	EntityQuery.AddRequirement<FMassHordeBehaviorFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassHordeVelocityFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassHordeVisualFacingFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassHordeAvoidanceFragment>(EMassFragmentAccess::ReadOnly);
 }
 
 void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -173,12 +174,21 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	{
 		const TConstArrayView<FTransformFragment> Transforms =
 			ChunkContext.GetFragmentView<FTransformFragment>();
+		const TConstArrayView<FMassHordeAvoidanceFragment> Avoidance =
+			ChunkContext.GetFragmentView<FMassHordeAvoidanceFragment>();
 
 		for (int32 Index = 0; Index < ChunkContext.GetNumEntities(); ++Index)
 		{
 			const FVector Position = Transforms[Index].GetTransform().GetLocation();
 			EntityLocations.Add(Position);
-			SpatialGrid.FindOrAdd(ToNeighborCell(Position)).Add({ FVector2D(Position.X, Position.Y), ChunkContext.GetFragmentView<FMassHordeVelocityFragment>()[Index].Velocity, static_cast<float>(Position.Z), GatheredAgentId++ });
+			MassHordeRVO2::FAgent GatheredAgent;
+			GatheredAgent.Position = FVector2D(Position.X, Position.Y);
+			GatheredAgent.Velocity = ChunkContext.GetFragmentView<FMassHordeVelocityFragment>()[Index].Velocity;
+			GatheredAgent.Height = static_cast<float>(Position.Z);
+			GatheredAgent.Id = GatheredAgentId++;
+			GatheredAgent.Group = Avoidance[Index].Group;
+			GatheredAgent.Mask = Avoidance[Index].Mask;
+			SpatialGrid.FindOrAdd(ToNeighborCell(Position)).Add(GatheredAgent);
 
 			int32 TargetIndex = 0;
 			float BestTargetDistance = TNumericLimits<float>::Max();
@@ -330,6 +340,8 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			ChunkContext.GetMutableFragmentView<FMassHordeVelocityFragment>();
 		const TArrayView<FMassHordeVisualFacingFragment> VisualFacings =
 			ChunkContext.GetMutableFragmentView<FMassHordeVisualFacingFragment>();
+		const TConstArrayView<FMassHordeAvoidanceFragment> Avoidance =
+			ChunkContext.GetFragmentView<FMassHordeAvoidanceFragment>();
 		static_cast<void>(Velocities);
 
 		TArray<TPair<float, MassHordeRVO2::FAgent>> CandidateNeighbors;
@@ -420,6 +432,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 						for (const MassHordeRVO2::FAgent& Other : *CellAgents)
 						{
 							if (Other.Id == OwnAgentId) continue;
+							if ((Avoidance[Index].Mask & Other.Group) == 0u || (Other.Mask & Avoidance[Index].Group) == 0u) continue;
 							if (FMath::Abs(Other.Height - Current.Z) > 160.0f) continue;
 							const float DistanceSq = (Other.Position - FVector2D(Current.X, Current.Y)).SizeSquared();
 							// Do not discard coincident agents: they are the highest
@@ -482,7 +495,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			{
 				const FVector2D RouteDirection = RouteDirection2D;
 				const float ForwardSpeed = FVector2D::DotProduct(SafeVelocity, RouteDirection);
-				const float MinimumForwardSpeed = MoveSpeed * 0.70f;
+				const float MinimumForwardSpeed = MoveSpeed * 0.45f;
 				const float ForwardComponent = FMath::Max(ForwardSpeed, MinimumForwardSpeed);
 				FVector2D LateralComponent = SafeVelocity - RouteDirection * ForwardSpeed;
 
