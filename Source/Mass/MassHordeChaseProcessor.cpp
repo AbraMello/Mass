@@ -209,6 +209,12 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 	// Drop regional data for areas no longer occupied. This keeps the route
 	// cache bounded as the horde moves through a large level.
+	TSet<FIntVector> ActiveRegionKeys;
+	ActiveRegionKeys.Reserve(RegionRepresentatives.Num());
+	for (const TPair<FIntVector, FVector>& Region : RegionRepresentatives)
+	{
+		ActiveRegionKeys.Add(Region.Key);
+	}
 	for (auto It = SharedRoutes.CreateIterator(); It; ++It)
 	{
 		if (!RegionRepresentatives.Contains(It.Key()))
@@ -218,7 +224,31 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	}
 	for (auto It = RouteRetryAfter.CreateIterator(); It; ++It)
 	{
-		if (!RegionRepresentatives.Contains(It.Key()))
+		if (!ActiveRegionKeys.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	// Compact already-processed entries and discard queued regions that no
+	// longer contain agents. Without this, stale work can accumulate while
+	// a large horde streams through a long level.
+	if (PendingRouteBuildIndex > 0)
+	{
+		PendingRouteBuilds.RemoveAt(0, PendingRouteBuildIndex, EAllowShrinking::No);
+		PendingRouteBuildIndex = 0;
+	}
+	PendingRouteBuilds.RemoveAll([&ActiveRegionKeys, &QueuedRouteKeys](const TPair<FIntVector, FVector>& Pending)
+	{
+		if (!ActiveRegionKeys.Contains(Pending.Key))
+		{
+			QueuedRouteKeys.Remove(Pending.Key);
+			return true;
+		}
+		return false;
+	});
+	for (auto It = QueuedRouteKeys.CreateIterator(); It; ++It)
+	{
+		if (!ActiveRegionKeys.Contains(*It) && !SharedRoutes.Contains(*It))
 		{
 			It.RemoveCurrent();
 		}
@@ -226,7 +256,27 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 
 	if (EntityLocations.IsEmpty())
 	{
+		SmoothedCellDensity.Reset();
 		return;
+	}
+	// Smooth cell occupancy over time so pressure does not flip direction at
+	// cell boundaries or oscillate when agents briefly cross a cell edge.
+	const float DensityBlend = 1.0f - FMath::Exp(-4.0f * DeltaTime);
+	for (const TPair<FIntVector, TArray<MassHordeRVO2::FAgent>>& Cell : SpatialGrid)
+	{
+		float& SmoothedDensity = SmoothedCellDensity.FindOrAdd(Cell.Key, 0.0f);
+		SmoothedDensity = FMath::Lerp(SmoothedDensity, static_cast<float>(Cell.Value.Num()), DensityBlend);
+	}
+	for (auto It = SmoothedCellDensity.CreateIterator(); It; ++It)
+	{
+		if (!SpatialGrid.Contains(It.Key()))
+		{
+			It.Value() = FMath::FInterpTo(It.Value(), 0.0f, DeltaTime, 2.5f);
+			if (It.Value() < 0.05f)
+			{
+				It.RemoveCurrent();
+			}
+		}
 	}
 
 	const double Now = World->GetTimeSeconds();
@@ -418,7 +468,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			}
 
 			const FIntVector CenterCell = ToNeighborCell(Current);
-			const int32 LocalDensity = SpatialGrid.FindRef(CenterCell).Num();
+			const float LocalDensity = SmoothedCellDensity.FindRef(CenterCell);
 			const float NeighborDistance = RVO2NeighborDistance;
 			const float NeighborDistanceSq = FMath::Square(NeighborDistance);
 			for (int32 DX = -1; DX <= 1; ++DX)
@@ -440,7 +490,8 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 							// priority separation case and RVO2 has a deterministic
 							// fallback direction for a zero-length separation vector.
 							if (DistanceSq > NeighborDistanceSq) continue;
-							if (CandidateNeighbors.Num() < RVO2MaxNeighbors)
+							const int32 MaxNeighbors = FMath::Max(1, RVO2MaxNeighbors);
+				if (CandidateNeighbors.Num() < MaxNeighbors)
 							{
 								CandidateNeighbors.Emplace(DistanceSq, Other);
 							}
@@ -461,7 +512,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			}
 			CandidateNeighbors.Sort([](const TPair<float, MassHordeRVO2::FAgent>& A,
 				const TPair<float, MassHordeRVO2::FAgent>& B) { return A.Key < B.Key; });
-			const int32 NeighborCount = FMath::Min(CandidateNeighbors.Num(), RVO2MaxNeighbors);
+			const int32 NeighborCount = CandidateNeighbors.Num();
 			Neighbors.Reserve(NeighborCount);
 			for (int32 NeighborIndex = 0; NeighborIndex < NeighborCount; ++NeighborIndex)
 				Neighbors.Add(CandidateNeighbors[NeighborIndex].Value);
@@ -473,7 +524,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			FVector2D PressureDirection = FVector2D::ZeroVector;
 			if (!bAttacking)
 			{
-				const int32 CenterDensity = LocalDensity;
+				const float CenterDensity = LocalDensity;
 				for (int32 DX = -1; DX <= 1; ++DX)
 				{
 					for (int32 DY = -1; DY <= 1; ++DY)
@@ -481,12 +532,13 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 						if (DX == 0 && DY == 0) continue;
 						const TArray<MassHordeRVO2::FAgent>* NeighborCell = SpatialGrid.Find(
 							FIntVector(CenterCell.X + DX, CenterCell.Y + DY, CenterCell.Z));
-						const int32 NeighborDensity = NeighborCell ? NeighborCell->Num() : 0;
-						const int32 DensityDifference = CenterDensity - NeighborDensity;
-						if (DensityDifference > 0)
+						const float NeighborDensity = SmoothedCellDensity.FindRef(
+							FIntVector(CenterCell.X + DX, CenterCell.Y + DY, CenterCell.Z));
+						const float DensityDifference = CenterDensity - NeighborDensity;
+						if (DensityDifference > 0.15f)
 						{
 							PressureDirection += FVector2D(static_cast<float>(DX), static_cast<float>(DY))
-								* static_cast<float>(DensityDifference);
+								* DensityDifference;
 						}
 					}
 				}
@@ -510,7 +562,7 @@ void UMassHordeChaseProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			// This enables close pass-through in a packed horde without disabling
 			// predictive avoidance in ordinary-density situations.
 			const float DensityCompression = FMath::Clamp(
-				(static_cast<float>(LocalDensity) - 4.0f) / 24.0f, 0.0f, 0.35f);
+				(LocalDensity - 4.0f) / 24.0f, 0.0f, 0.35f);
 			const float EffectiveAgentRadius = RVO2AgentRadius * (1.0f - DensityCompression);
 
 			FVector2D SafeVelocity = MassHordeRVO2::Solve(
